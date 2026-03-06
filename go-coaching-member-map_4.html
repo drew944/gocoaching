@@ -1,0 +1,833 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GO! Coaching — Member Map</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700;800&family=Barlow:wght@400;500;600&display=swap');
+:root{--red:#ed3f2d;--dark:#0e0e16;--card:#13131c;--card2:#191924;--border:rgba(255,255,255,0.07);--text:#e8e8f0;--muted:#56566e;--white:#ffffff}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Barlow',sans-serif;background:var(--dark);color:var(--text);min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:28px 20px}
+.wrapper{width:100%;max-width:1060px}
+.header{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px;flex-wrap:wrap;gap:14px}
+.stats{display:flex;gap:28px}
+.stat{display:flex;flex-direction:column;align-items:flex-end}
+.stat-val{font-family:'Barlow Condensed',sans-serif;font-size:32px;font-weight:800;color:var(--red);line-height:1;letter-spacing:-0.02em}
+.stat-label{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.12em;color:var(--muted);margin-top:2px}
+.map-card{background:var(--card);border:1px solid var(--border);border-radius:18px;padding:20px;position:relative;overflow:hidden}
+.map-card::before{content:'';position:absolute;top:-120px;right:-120px;width:420px;height:420px;background:radial-gradient(circle,rgba(45,30,171,.08) 0%,transparent 65%);pointer-events:none}
+#map-container svg{width:100%;height:auto;display:block}
+.state{fill:#181825;stroke:#26263a;stroke-width:.5px;cursor:default;transition:fill .13s ease}
+.state.active{stroke:#07070f;stroke-width:1.4px;cursor:pointer}
+.pin-group{cursor:pointer}
+.legend{display:flex;align-items:center;gap:8px;margin-top:14px;justify-content:flex-end}
+.legend-label{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.1em;color:var(--muted)}
+/* Few=light, Most=dark */
+.legend-bar{width:110px;height:7px;border-radius:4px;background:linear-gradient(to right,#6f5af0,#2d1eab,#1a1280,#130d5c)}
+.modal-overlay{display:none;position:fixed;inset:0;background:rgba(5,5,12,.78);backdrop-filter:blur(6px);z-index:200;align-items:center;justify-content:center;padding:20px}
+.modal-overlay.open{display:flex;animation:overlayIn .18s ease}
+@keyframes overlayIn{from{opacity:0}to{opacity:1}}
+.modal{background:var(--card2);border:1px solid rgba(255,255,255,.1);border-radius:18px;width:100%;max-width:440px;overflow:hidden;box-shadow:0 30px 90px rgba(0,0,0,.75);animation:modalIn .2s cubic-bezier(.34,1.56,.64,1)}
+@keyframes modalIn{from{opacity:0;transform:scale(.92) translateY(10px)}to{opacity:1;transform:scale(1) translateY(0)}}
+.modal-header{background:linear-gradient(135deg,#2d1eab,#1a0e90);padding:20px 22px 18px;display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.modal-title-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.modal-state-name{font-family:'Barlow Condensed',sans-serif;font-size:24px;font-weight:800;color:white;text-transform:uppercase;letter-spacing:.03em;line-height:1}
+.modal-count-badge{background:rgba(255,255,255,.18);border-radius:20px;padding:3px 11px;font-size:11px;font-weight:700;color:white}
+.modal-close{background:rgba(255,255,255,.12);border:none;color:white;width:28px;height:28px;border-radius:50%;font-size:14px;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;transition:background .15s}
+.modal-close:hover{background:rgba(255,255,255,.28)}
+.modal-search{padding:12px 22px 8px;border-bottom:1px solid var(--border)}
+.modal-search input{width:100%;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);border-radius:8px;padding:8px 12px;font-family:'Barlow',sans-serif;font-size:13px;color:var(--text);outline:none;transition:border-color .15s}
+.modal-search input::placeholder{color:var(--muted)}
+.modal-search input:focus{border-color:rgba(100,80,220,.5)}
+.modal-body{max-height:360px;overflow-y:auto;padding:4px 0}
+.modal-body::-webkit-scrollbar{width:3px}
+.modal-body::-webkit-scrollbar-thumb{background:rgba(255,255,255,.1);border-radius:2px}
+.member-row{display:flex;align-items:center;padding:10px 22px;gap:14px;border-bottom:1px solid var(--border);transition:background .12s}
+.member-row:last-child{border-bottom:none}
+.member-row:hover{background:rgba(255,255,255,.025)}
+.avatar{width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,#ed3f2d,#a02018);display:flex;align-items:center;justify-content:center;font-family:'Barlow Condensed',sans-serif;font-size:13px;font-weight:800;color:white;flex-shrink:0}
+.member-info{flex:1;min-width:0}
+.member-name{font-size:13px;font-weight:600;color:var(--white);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.member-city{font-size:11px;color:var(--muted);margin-top:1px}
+.member-right{display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex-shrink:0}
+.member-joined{font-size:11px;font-weight:500;color:var(--muted);white-space:nowrap}
+.prog-badge{font-size:9px;font-weight:800;text-transform:uppercase;letter-spacing:.08em;padding:2px 7px;border-radius:10px;white-space:nowrap}
+.prog-Peakplus{background:rgba(237,63,45,.18);color:#ed3f2d;border:1px solid rgba(237,63,45,.35)}
+.prog-Elite{background:rgba(100,80,220,.2);color:#a090ff;border:1px solid rgba(100,80,220,.35)}
+.prog-Accelerator{background:rgba(255,255,255,.07);color:#9090b0;border:1px solid rgba(255,255,255,.12)}
+.prog-Foundations{background:rgba(255,255,255,.04);color:#66667a;border:1px solid rgba(255,255,255,.07)}
+.no-results{text-align:center;padding:24px;color:var(--muted);font-size:13px}
+.footer-row{display:flex;align-items:center;justify-content:space-between;margin-top:14px;flex-wrap:wrap;gap:8px}
+.footer-text{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.14em;color:var(--muted)}
+.footer-text span{color:var(--red)}
+#loading{text-align:center;padding:80px 20px;color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<div class="wrapper">
+  <div class="header">
+    <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="168" height="24" viewBox="0 0 272.569 39.371"><defs><clipPath id="cp2"><rect width="272.569" height="39.371" fill="none"/></clipPath></defs><g clip-path="url(#cp2)"><path d="M14.274,147.807a3.036,3.036,0,0,1,1.819,2.781v5.393L1.864,154.036C.592,153.807,0,152.422,0,151.186v-7.9Z" transform="translate(0 -116.61)" fill="#a31916"/><path d="M1.8,75.5A3.029,3.029,0,0,0,0,78.256v8.361c0,.168,0,.313,0,.44,0,.058.011.166.028.318.014.123.042.223.055.289a3.161,3.161,0,0,1,.2-.831,2.1,2.1,0,0,1,.667-.742L21.631,75.459a3.026,3.026,0,0,0,1.813-2.772V64.341Z" transform="translate(0 -52.362)" fill="#ed3f2d"/><path d="M1.819,11.156A3.036,3.036,0,0,0,0,13.937v9.017A2.083,2.083,0,0,1,.856,21.8L21.58,11.141a3.11,3.11,0,0,0,1.864-2.85V0Z" transform="translate(0 -0.001)" fill="#ed3f2d"/><path d="M257.4,43.024h-2.631l-1.02-2.846a7.391,7.391,0,0,1-2.389,2.631,6.281,6.281,0,0,1-3.248.752,7.321,7.321,0,0,1-3.463-.805A6.3,6.3,0,0,1,242.2,40.5a10.529,10.529,0,0,1-1.262-3.544,32.434,32.434,0,0,1-.349-5.369V19.078q0-2.094.081-3.544a15.556,15.556,0,0,1,.322-2.523,7.449,7.449,0,0,1,.671-1.879,10.459,10.459,0,0,1,1.074-1.611A6.832,6.832,0,0,1,245.476,7.4a8.776,8.776,0,0,1,3.544-.725,8.27,8.27,0,0,1,5.235,1.691,7.761,7.761,0,0,1,2.819,4.644,7.71,7.71,0,0,1,.161.832q.053.4.107,1.02t.054,1.557v2.5h-5.477q0-1.611-.027-2.685t-.08-1.664a3.458,3.458,0,0,0-.923-2.067,2.587,2.587,0,0,0-1.924-.778q-2.162,0-2.742,2.47a12.767,12.767,0,0,0-.158,1.852q-.053,1.369-.053,3.41V30.782q0,2.148.1,3.7a8.263,8.263,0,0,0,.317,2.094A2.558,2.558,0,0,0,247.411,38a2.691,2.691,0,0,0,1.608.51,2.442,2.442,0,0,0,1.741-.644,3.44,3.44,0,0,0,.95-1.772,9.7,9.7,0,0,0,.211-1.906q.053-1.315.053-3.409v-1.45h-3.221V24.876H257.4Z" transform="translate(-195.797 -5.432)" fill="white"/><path d="M372.455,31.373q0,1.987-.107,3.409a16.785,16.785,0,0,1-.349,2.47,8.313,8.313,0,0,1-.644,1.852,9.127,9.127,0,0,1-1.047,1.611,7.28,7.28,0,0,1-2.738,2.094,8.516,8.516,0,0,1-3.544.752,8.331,8.331,0,0,1-3.517-.752,7.314,7.314,0,0,1-2.711-2.094,10.483,10.483,0,0,1-1.074-1.611,7.433,7.433,0,0,1-.671-1.879,15.349,15.349,0,0,1-.322-2.47q-.08-1.4-.08-3.383V18.863q0-1.986.08-3.383a15.377,15.377,0,0,1,.322-2.47,7.449,7.449,0,0,1,.671-1.879A10.473,10.473,0,0,1,357.8,9.521a7.329,7.329,0,0,1,2.711-2.094,8.331,8.331,0,0,1,3.517-.752,8.516,8.516,0,0,1,3.544.752,7.3,7.3,0,0,1,2.738,2.094,9.119,9.119,0,0,1,1.047,1.611A8.316,8.316,0,0,1,372,12.984a16.8,16.8,0,0,1,.349,2.47q.107,1.423.107,3.41Zm-11.382-.613q0,2.674.081,3.957a7.223,7.223,0,0,0,.3,1.872,2.653,2.653,0,0,0,2.632,1.925q2.158,0,2.737-2.46a35.435,35.435,0,0,0,.215-5.294V19.476q0-2.727-.08-3.984a7.183,7.183,0,0,0-.3-1.845,2.623,2.623,0,0,0-2.58-1.925,2.726,2.726,0,0,0-2.789,2.46,12.535,12.535,0,0,0-.161,1.873q-.054,1.39-.054,3.422Z" transform="translate(-289.435 -5.432)" fill="white"/><path d="M476.4,34.794,475.322,9.559h5.53l-1.074,25.235Zm4.3,10.577h-5.208v-5.53h5.208Z" transform="translate(-386.826 -7.779)" fill="white"/><path d="M567.5,19.131q0-1.557-.027-2.738t-.081-1.825a3.429,3.429,0,0,0-.94-2.067,2.661,2.661,0,0,0-1.96-.778q-2.2,0-2.792,2.46a35.318,35.318,0,0,0-.215,5.295V30.813q0,2.674.08,3.93a7.122,7.122,0,0,0,.3,1.845,2.669,2.669,0,0,0,2.631,1.925,2.612,2.612,0,0,0,1.96-.806,3.438,3.438,0,0,0,.886-2.2,21.185,21.185,0,0,0,.134-2.362q.026-1.611.027-2.845h5.423v2.362q0,1.235-.054,2.174a15.5,15.5,0,0,1-.188,1.718,7.9,7.9,0,0,1-.376,1.424,11.466,11.466,0,0,1-.617,1.35,7.534,7.534,0,0,1-2.873,3.121,8.128,8.128,0,0,1-4.268,1.112,8.85,8.85,0,0,1-3.554-.725,6.883,6.883,0,0,1-2.759-2.121,10.367,10.367,0,0,1-1.085-1.611,7.462,7.462,0,0,1-.678-1.852,14.736,14.736,0,0,1-.326-2.5q-.082-1.45-.081-3.543V19.078q0-2.094.081-3.571a14.834,14.834,0,0,1,.326-2.523,7.46,7.46,0,0,1,.678-1.853,10.376,10.376,0,0,1,1.085-1.611A6.894,6.894,0,0,1,560.995,7.4a8.853,8.853,0,0,1,3.554-.725,8.521,8.521,0,0,1,4.215,1.031,7.517,7.517,0,0,1,2.926,2.93,9.618,9.618,0,0,1,.966,2.616,19.455,19.455,0,0,1,.268,3.678v2.2Z" transform="translate(-452.537 -5.432)" fill="white"/><path d="M685.911,31.373q0,1.987-.107,3.409a16.794,16.794,0,0,1-.349,2.47,8.314,8.314,0,0,1-.644,1.852,9.129,9.129,0,0,1-1.047,1.611,7.28,7.28,0,0,1-2.738,2.094,8.517,8.517,0,0,1-3.544.752,8.33,8.33,0,0,1-3.517-.752,7.313,7.313,0,0,1-2.711-2.094A10.489,10.489,0,0,1,670.18,39.1a7.433,7.433,0,0,1-.671-1.879,15.353,15.353,0,0,1-.322-2.47q-.08-1.4-.081-3.383V18.863q0-1.986.081-3.383a15.381,15.381,0,0,1,.322-2.47,7.449,7.449,0,0,1,.671-1.879,10.479,10.479,0,0,1,1.074-1.611,7.329,7.329,0,0,1,2.711-2.094,8.33,8.33,0,0,1,3.517-.752,8.517,8.517,0,0,1,3.544.752,7.3,7.3,0,0,1,2.738,2.094,9.121,9.121,0,0,1,1.047,1.611,8.318,8.318,0,0,1,.644,1.852,16.813,16.813,0,0,1,.349,2.47q.107,1.423.107,3.41Zm-11.382-.613q0,2.674.081,3.957a7.234,7.234,0,0,0,.3,1.872,2.653,2.653,0,0,0,2.632,1.925q2.158,0,2.737-2.46a35.417,35.417,0,0,0,.215-5.294V19.476q0-2.727-.08-3.984a7.181,7.181,0,0,0-.3-1.845,2.623,2.623,0,0,0-2.579-1.925,2.726,2.726,0,0,0-2.789,2.46,12.537,12.537,0,0,0-.161,1.873q-.054,1.39-.054,3.422Z" transform="translate(-544.531 -5.432)" fill="white"/><path d="M784.659,37.478l-1.235,7.893h-5.315l5.852-35.812h6.98l6.228,35.812h-5.53L790.4,37.478Zm2.792-19.329-2.04,14.282H789.6Z" transform="translate(-633.24 -7.779)" fill="white"/><path d="M910.087,19.131q0-1.557-.027-2.738t-.081-1.825a3.43,3.43,0,0,0-.939-2.067,2.661,2.661,0,0,0-1.96-.778q-2.2,0-2.792,2.46a35.305,35.305,0,0,0-.215,5.295V30.813q0,2.674.08,3.93a7.124,7.124,0,0,0,.3,1.845,2.669,2.669,0,0,0,2.631,1.925,2.612,2.612,0,0,0,1.96-.806,3.438,3.438,0,0,0,.886-2.2,21.185,21.185,0,0,0,.134-2.362q.026-1.611.027-2.845h5.423v2.362q0,1.235-.054,2.174a15.529,15.529,0,0,1-.188,1.718,7.9,7.9,0,0,1-.376,1.424,11.475,11.475,0,0,1-.617,1.35,7.535,7.535,0,0,1-2.873,3.121,8.128,8.128,0,0,1-4.268,1.112,8.849,8.849,0,0,1-3.554-.725,6.884,6.884,0,0,1-2.759-2.121,10.367,10.367,0,0,1-1.085-1.611,7.458,7.458,0,0,1-.678-1.852,14.718,14.718,0,0,1-.326-2.5q-.082-1.45-.081-3.543V19.078q0-2.094.081-3.571a14.817,14.817,0,0,1,.326-2.523,7.455,7.455,0,0,1,.678-1.853,10.376,10.376,0,0,1,1.085-1.611A6.894,6.894,0,0,1,903.58,7.4a8.852,8.852,0,0,1,3.554-.725,8.521,8.521,0,0,1,4.215,1.031,7.518,7.518,0,0,1,2.926,2.93,9.624,9.624,0,0,1,.966,2.616,19.461,19.461,0,0,1,.268,3.678v2.2Z" transform="translate(-731.339 -5.432)" fill="white"/><path d="M1017.689,28.976V45.136h-5.423V9.271h5.423V23.929h5.852V9.271h5.423V45.136h-5.423V28.976Z" transform="translate(-823.802 -7.545)" fill="white"/><rect width="5.423" height="35.812" transform="translate(209.941 1.78)" fill="white"/><path d="M1194.9,45.371,1187.11,23.25V45.371h-4.993V9.559h5.423l7.356,21.262V9.559h4.993V45.371Z" transform="translate(-962.029 -7.779)" fill="white"/><path d="M1319.752,43.024h-2.631l-1.02-2.846a7.392,7.392,0,0,1-2.389,2.631,6.281,6.281,0,0,1-3.248.752,7.321,7.321,0,0,1-3.463-.805,6.3,6.3,0,0,1-2.443-2.255,10.528,10.528,0,0,1-1.262-3.544,32.435,32.435,0,0,1-.349-5.369V19.078q0-2.094.081-3.544a15.547,15.547,0,0,1,.322-2.523,7.444,7.444,0,0,1,.671-1.879,10.47,10.47,0,0,1,1.074-1.611,6.834,6.834,0,0,1,2.738-2.121,8.777,8.777,0,0,1,3.544-.725,8.271,8.271,0,0,1,5.235,1.691,7.762,7.762,0,0,1,2.819,4.644,7.754,7.754,0,0,1,.161.832q.053.4.107,1.02t.054,1.557v2.5h-5.477q0-1.611-.027-2.685t-.08-1.664a3.458,3.458,0,0,0-.923-2.067,2.587,2.587,0,0,0-1.924-.778q-2.162,0-2.742,2.47a12.81,12.81,0,0,0-.158,1.852q-.053,1.369-.053,3.41V30.782q0,2.148.1,3.7a8.262,8.262,0,0,0,.317,2.094,2.559,2.559,0,0,0,.976,1.423,2.692,2.692,0,0,0,1.608.51,2.442,2.442,0,0,0,1.741-.644,3.44,3.44,0,0,0,.95-1.772,9.692,9.692,0,0,0,.211-1.906q.053-1.315.053-3.409v-1.45h-3.221V24.876h8.644Z" transform="translate(-1060.363 -5.432)" fill="white"/></g></svg>
+    <div class="stats">
+      <div class="stat"><div class="stat-val" id="total-members">—</div><div class="stat-label">Members</div></div>
+      <div class="stat"><div class="stat-val" id="total-states">—</div><div class="stat-label">States</div></div>
+    </div>
+  </div>
+  <div class="map-card">
+    <div id="map-container"><div id="loading">Loading map…</div></div>
+    <div class="legend">
+      <span class="legend-label">Few</span>
+      <div class="legend-bar"></div>
+      <span class="legend-label">Most</span>
+    </div>
+  </div>
+  <div class="footer-row">
+    <div class="footer-text"><span>GO!</span> Coaching &nbsp;·&nbsp; Loan Officer Community</div>
+    <div class="footer-text">Growing Across America</div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="modal-overlay">
+  <div class="modal">
+    <div class="modal-header">
+      <div><div class="modal-title-row"><div class="modal-state-name" id="modal-state-name"></div><div class="modal-count-badge" id="modal-count"></div></div></div>
+      <button class="modal-close" id="modal-close">✕</button>
+    </div>
+    <div class="modal-search"><input type="text" id="modal-search-input" placeholder="Search members…" /></div>
+    <div class="modal-body" id="modal-body"></div>
+  </div>
+</div>
+
+<script>
+const MEMBERS = [
+  { name: "Brittany Quesnell", city: "Anchorage", state: "AK", joined: "Oct 2025", program: "Accelerator" },
+  { name: "Ryan Berry", city: "Wasilla", state: "AK", joined: "Oct 2025", program: "Accelerator" },
+  { name: "Diana Will", city: "Hoover", state: "AL", joined: "Aug 2024", program: "Accelerator" },
+  { name: "Jason Maxam", city: "Hoover", state: "AL", joined: "Nov 2025", program: "Accelerator" },
+  { name: "Kyla Whitmore", city: "Oxford", state: "AL", joined: "Sep 2025", program: "Accelerator" },
+  { name: "Ross Sykes", city: "Fairhope", state: "AL", joined: "Aug 2025", program: "Accelerator" },
+  { name: "Ruch Patel", city: "Roanoke", state: "AL", joined: "Jun 2024", program: "Accelerator" },
+  { name: "Todd Whitmore", city: "Oxford", state: "AL", joined: "Sep 2025", program: "Accelerator" },
+  { name: "Blake Talley", city: "New Market", state: "AL", joined: "Oct 2025", program: "Foundations" },
+  { name: "Chase Rogers", city: "Helena", state: "AL", joined: "May 2023", program: "Foundations" },
+  { name: "Justin Branscum", city: "Huntsville", state: "AL", joined: "May 2025", program: "Foundations" },
+  { name: "Tom Dowden", city: "Fayetteville", state: "AR", joined: "Apr 2025", program: "Accelerator" },
+  { name: "Fernando Adame", city: "Rogers", state: "AR", joined: "Aug 2025", program: "Foundations" },
+  { name: "Jeff Ohm", city: "Phoenix", state: "AZ", joined: "Nov 2025", program: "Peak+" },
+  { name: "Jonathan Hallstead", city: "Scottsdale", state: "AZ", joined: "Dec 2025", program: "Peak+" },
+  { name: "Svetlana Marinkovic", city: "Phoenix", state: "AZ", joined: "Apr 2025", program: "Peak+" },
+  { name: "Derek Egeberg", city: "Yuma", state: "AZ", joined: "Oct 2025", program: "Elite" },
+  { name: "Michelle Hernandez", city: "Buckeye", state: "AZ", joined: "Jan 2026", program: "Elite" },
+  { name: "Amanda Melendez", city: "glendale", state: "AZ", joined: "Jan 2026", program: "Accelerator" },
+  { name: "Daniel Jackson", city: "Yuma", state: "AZ", joined: "Sep 2023", program: "Accelerator" },
+  { name: "Judith Orsulic", city: "Gilbert", state: "AZ", joined: "Oct 2025", program: "Accelerator" },
+  { name: "Travis Smart", city: "PRESCOTT", state: "AZ", joined: "May 2025", program: "Accelerator" },
+  { name: "Aaron Jelinek", city: "Litchfield Park", state: "AZ", joined: "Aug 2025", program: "Foundations" },
+  { name: "Bradley Whitlow", city: "Scottsdale", state: "AZ", joined: "Jul 2024", program: "Foundations" },
+  { name: "Drew Ferguson", city: "Phoenix", state: "AZ", joined: "Oct 2023", program: "Foundations" },
+  { name: "Favi Mayorga", city: "Yuma", state: "AZ", joined: "Jan 2026", program: "Foundations" },
+  { name: "J Carnes", city: "FLAGSTAFF", state: "AZ", joined: "Mar 2024", program: "Foundations" },
+  { name: "Jason McKnight", city: "Chandler", state: "AZ", joined: "Jan 2026", program: "Foundations" },
+  { name: "Jason Murrietta", city: "Peoria", state: "AZ", joined: "Dec 2025", program: "Foundations" },
+  { name: "Jeff Pickering", city: "Anthem", state: "AZ", joined: "Sep 2025", program: "Foundations" },
+  { name: "Jen Constantineau", city: "Cottonwood", state: "AZ", joined: "Jan 2025", program: "Foundations" },
+  { name: "Jeremy Demers", city: "Phoenix", state: "AZ", joined: "Mar 2023", program: "Foundations" },
+  { name: "Mike Geringer", city: "Scottsdale", state: "AZ", joined: "May 2024", program: "Foundations" },
+  { name: "Roger Mansourian", city: "gilbert", state: "AZ", joined: "Apr 2025", program: "Foundations" },
+  { name: "Sherry Pickering", city: "Anthem", state: "AZ", joined: "Sep 2025", program: "Foundations" },
+  { name: "Dino Katsiametis", city: "Mission Viejo", state: "CA", joined: "Sep 2025", program: "Peak+" },
+  { name: "Eric Becerra", city: "Fresno", state: "CA", joined: "Jan 2026", program: "Peak+" },
+  { name: "Jason Covita", city: "Madera", state: "CA", joined: "Jan 2026", program: "Peak+" },
+  { name: "Josh Borba", city: "Auburn", state: "CA", joined: "Dec 2025", program: "Peak+" },
+  { name: "Rick Mount", city: "Chino Hills", state: "CA", joined: "Sep 2025", program: "Peak+" },
+  { name: "Sergio Haros", city: "Chula Vista", state: "CA", joined: "Sep 2025", program: "Peak+" },
+  { name: "Andrew Yanni", city: "Santa Ana", state: "CA", joined: "Apr 2025", program: "Elite" },
+  { name: "Brenda Dintino", city: "ANAHEIM", state: "CA", joined: "Apr 2025", program: "Elite" },
+  { name: "Daniel Arias", city: "Pasadena", state: "CA", joined: "Apr 2025", program: "Elite" },
+  { name: "Dianne Ayala Steffey", city: "Tustin", state: "CA", joined: "Mar 2025", program: "Elite" },
+  { name: "Nareg Kaprielian", city: "La Canada", state: "CA", joined: "Jan 2025", program: "Elite" },
+  { name: "Rachel Robole", city: "Oceanside", state: "CA", joined: "Nov 2025", program: "Elite" },
+  { name: "Victoria Mendez", city: "Los Angeles", state: "CA", joined: "Jun 2024", program: "Elite" },
+  { name: "Zacarias Cervantes", city: "Pasadena", state: "CA", joined: "Jul 2025", program: "Elite" },
+  { name: "Alex Anderson", city: "Santa Rosa", state: "CA", joined: "Jun 2025", program: "Accelerator" },
+  { name: "Benu Tumber", city: "Yuba City", state: "CA", joined: "Feb 2025", program: "Accelerator" },
+  { name: "Chenine Lozano", city: "Long Beach", state: "CA", joined: "Jun 2023", program: "Accelerator" },
+  { name: "Cherika Ramsey", city: "Santa Clarita", state: "CA", joined: "Jul 2025", program: "Accelerator" },
+  { name: "Dmetri Ford", city: "SAN DIEGO", state: "CA", joined: "Dec 2025", program: "Accelerator" },
+  { name: "Edgar Franco", city: "Madera", state: "CA", joined: "Oct 2025", program: "Accelerator" },
+  { name: "Elva Wormley", city: "San Jose", state: "CA", joined: "May 2024", program: "Accelerator" },
+  { name: "Eva Melgarejo", city: "Long Beach", state: "CA", joined: "Aug 2025", program: "Accelerator" },
+  { name: "John Torrijos", city: "Moreno Valley", state: "CA", joined: "Sep 2023", program: "Accelerator" },
+  { name: "Kaelen Cavalli", city: "Concord", state: "CA", joined: "Sep 2025", program: "Accelerator" },
+  { name: "Kristin Cooper", city: "Granite Bay", state: "CA", joined: "Jan 2024", program: "Accelerator" },
+  { name: "Kristy Gannon", city: "Bakersfield", state: "CA", joined: "Aug 2023", program: "Accelerator" },
+  { name: "Matt Sharp", city: "Walnut Creek", state: "CA", joined: "Mar 2025", program: "Accelerator" },
+  { name: "Mehri Shoeibzadeh", city: "Lake Forest", state: "CA", joined: "Jun 2023", program: "Accelerator" },
+  { name: "Michael Mulry", city: "Danville", state: "CA", joined: "Sep 2025", program: "Accelerator" },
+  { name: "Michael Waterman", city: "Penngrove", state: "CA", joined: "Apr 2025", program: "Accelerator" },
+  { name: "Monique Stanford", city: "Morgan Hill", state: "CA", joined: "Apr 2025", program: "Accelerator" },
+  { name: "Ryan Shultz", city: "Glendora", state: "CA", joined: "Mar 2025", program: "Accelerator" },
+  { name: "Shelly Heimer", city: "Ramona CA 92065, US", state: "CA", joined: "Jul 2025", program: "Accelerator" },
+  { name: "Tiffany Doyle", city: "Gilroy", state: "CA", joined: "Nov 2025", program: "Accelerator" },
+  { name: "Trevor Sanders", city: "Alpine", state: "CA", joined: "Apr 2023", program: "Accelerator" },
+  { name: "Alberto Zamudio", city: "Daly City", state: "CA", joined: "Aug 2025", program: "Foundations" },
+  { name: "Alex Smith", city: "Santa Maria", state: "CA", joined: "Jan 2026", program: "Foundations" },
+  { name: "Alfonso Garza", city: "Bakersfield", state: "CA", joined: "Aug 2023", program: "Foundations" },
+  { name: "Anas Atfi", city: "redondo beach", state: "CA", joined: "Jan 2026", program: "Foundations" },
+  { name: "Andris Lauzums", city: "Palm Desert", state: "CA", joined: "Jan 2026", program: "Foundations" },
+  { name: "Ari Rahimi", city: "San Diego", state: "CA", joined: "Nov 2024", program: "Foundations" },
+  { name: "Bianca Armanini-Cox", city: "Chico", state: "CA", joined: "Apr 2025", program: "Foundations" },
+  { name: "Bryan Tom", city: "Sacramento", state: "CA", joined: "Dec 2025", program: "Foundations" },
+  { name: "David Howie", city: "South Lake Tahoe", state: "CA", joined: "Jan 2025", program: "Foundations" },
+  { name: "Deanna Schmidt", city: "Walnut Creek", state: "CA", joined: "Sep 2025", program: "Foundations" },
+  { name: "Eric Sanchez-Infante", city: "Berkeley", state: "CA", joined: "Nov 2025", program: "Foundations" },
+  { name: "Gonzalo Lopez", city: "COVINA", state: "CA", joined: "Nov 2025", program: "Foundations" },
+  { name: "Heather Hunter", city: "Fair Oaks", state: "CA", joined: "Oct 2024", program: "Foundations" },
+  { name: "Jack Jacobs", city: "La Habra", state: "CA", joined: "Aug 2025", program: "Foundations" },
+  { name: "Javier Marino", city: "Menifee", state: "CA", joined: "Apr 2025", program: "Foundations" },
+  { name: "Jay Jones", city: "Chico", state: "CA", joined: "Aug 2025", program: "Foundations" },
+  { name: "John Geanakos", city: "Hacienda Heights", state: "CA", joined: "May 2024", program: "Foundations" },
+  { name: "Jose Vallejo", city: "San Dimas", state: "CA", joined: "Jun 2025", program: "Foundations" },
+  { name: "Kristie Bertolo", city: "Rocklin", state: "CA", joined: "May 2024", program: "Foundations" },
+  { name: "Lan Tran", city: "Concord", state: "CA", joined: "", program: "Foundations" },
+  { name: "Lee Chieng", city: "San Jose", state: "CA", joined: "Feb 2024", program: "Foundations" },
+  { name: "Lucy Ta", city: "belmont", state: "CA", joined: "Oct 2025", program: "Foundations" },
+  { name: "Maria Graciano", city: "Palmdale", state: "CA", joined: "Nov 2024", program: "Foundations" },
+  { name: "Rick Dennis ", city: "Yorba Linda", state: "CA", joined: "Aug 2024", program: "Foundations" },
+  { name: "Ronald Berg", city: "San Diego", state: "CA", joined: "Oct 2025", program: "Foundations" },
+  { name: "Sabina Adamski", city: "Tustin", state: "CA", joined: "Jul 2024", program: "Foundations" },
+  { name: "Sarah Bezares", city: "Camarillo", state: "CA", joined: "May 2025", program: "Foundations" },
+  { name: "Scott Thompson", city: "Concord", state: "CA", joined: "Jan 2025", program: "Foundations" },
+  { name: "Shaista Yasmin", city: "Pleasanton", state: "CA", joined: "Jan 2025", program: "Foundations" },
+  { name: "Shannon James", city: "Carmel Valley", state: "CA", joined: "Jul 2025", program: "Foundations" },
+  { name: "Stacy Anderson", city: "TORRANCE", state: "CA", joined: "Aug 2024", program: "Foundations" },
+  { name: "Steve Lewis", city: "San Diego", state: "CA", joined: "Feb 2024", program: "Foundations" },
+  { name: "Tiffany Dawson", city: "Lake Elsinore", state: "CA", joined: "Jan 2026", program: "Foundations" },
+  { name: "Victoria Chu", city: "Fountain Valley", state: "CA", joined: "Dec 2023", program: "Foundations" },
+  { name: "Vishal Dudheker", city: "Hawthorne", state: "CA", joined: "Dec 2023", program: "Foundations" },
+  { name: "Zach Griffin", city: "Oakland", state: "CA", joined: "Dec 2025", program: "Foundations" },
+  { name: "pari thiagasundaram", city: "danville", state: "CA", joined: "Jan 2026", program: "Foundations" },
+  { name: "Dave Gallegos", city: "Greenwood Village", state: "CO", joined: "Aug 2023", program: "Peak+" },
+  { name: "Giuseppe Battaglioli", city: "Lone Tree", state: "CO", joined: "Aug 2025", program: "Elite" },
+  { name: "Ken Schmidt", city: "JOHNSTOWN", state: "CO", joined: "Feb 2025", program: "Elite" },
+  { name: "Zack Tarbet", city: "Colorado Springs", state: "CO", joined: "May 2025", program: "Elite" },
+  { name: "Cari LaMere", city: "Monument", state: "CO", joined: "Feb 2026", program: "Accelerator" },
+  { name: "Dallas Frye", city: "Colorado Springs", state: "CO", joined: "Feb 2026", program: "Accelerator" },
+  { name: "Danielle Anderson", city: "Greeley", state: "CO", joined: "Apr 2025", program: "Accelerator" },
+  { name: "Derek Gonnerman", city: "Windsor", state: "CO", joined: "Jan 2026", program: "Accelerator" },
+  { name: "Eric Newman", city: "Lindon", state: "CO", joined: "Jun 2025", program: "Accelerator" },
+  { name: "Jenifer Fuggi", city: "Aurora", state: "CO", joined: "Nov 2025", program: "Accelerator" },
+  { name: "Jennifer Asbury", city: "Niwot", state: "CO", joined: "Sep 2024", program: "Accelerator" },
+  { name: "Joshua Daniel", city: "Englewood", state: "CO", joined: "Mar 2025", program: "Accelerator" },
+  { name: "Kayla Jones", city: "Milliken", state: "CO", joined: "Oct 2025", program: "Accelerator" },
+  { name: "Paula Ramey", city: "DENVER", state: "CO", joined: "Mar 2025", program: "Accelerator" },
+  { name: "Portia Vigil", city: "MONTROSE", state: "CO", joined: "Mar 2025", program: "Accelerator" },
+  { name: "Seth Van Essen", city: "Littleton", state: "CO", joined: "Jul 2025", program: "Accelerator" },
+  { name: "Teresa Clark", city: "Greenwood Village", state: "CO", joined: "Mar 2025", program: "Accelerator" },
+  { name: "Ashley Trout", city: "STERLING", state: "CO", joined: "Jul 2025", program: "Foundations" },
+  { name: "Austin Foss", city: "HOUSTON", state: "CO", joined: "Jun 2025", program: "Foundations" },
+  { name: "Chris Mccormick", city: "Highlands Ranch", state: "CO", joined: "Jul 2024", program: "Foundations" },
+  { name: "Chris Sommers", city: "Castle Rock", state: "CO", joined: "Jun 2025", program: "Foundations" },
+  { name: "Chris Stawarz", city: "DENVER", state: "CO", joined: "Apr 2025", program: "Foundations" },
+  { name: "Dan Umbdenstock", city: "DENVER", state: "CO", joined: "Aug 2025", program: "Foundations" },
+  { name: "Darlene Franklin", city: "Westminster", state: "CO", joined: "Jun 2024", program: "Foundations" },
+  { name: "Garrett Townsend", city: "Denver", state: "CO", joined: "Jun 2023", program: "Foundations" },
+  { name: "Mark Fowler", city: "Fort Collins", state: "CO", joined: "Feb 2024", program: "Foundations" },
+  { name: "Michelle Krusmark", city: "Milliken", state: "CO", joined: "Oct 2025", program: "Foundations" },
+  { name: "Theresa Eversole", city: "Colorado Springs", state: "CO", joined: "Jan 2026", program: "Foundations" },
+  { name: "Tiffany Teel", city: "Colorado Springs", state: "CO", joined: "Jan 2023", program: "Foundations" },
+  { name: "Zack Diener", city: "Fort Collins", state: "CO", joined: "Jan 2025", program: "Foundations" },
+  { name: "Jonathan Esposito", city: "West Hartford", state: "CT", joined: "Oct 2025", program: "Elite" },
+  { name: "Mark Fisher", city: "Greenwich", state: "CT", joined: "May 2024", program: "Elite" },
+  { name: "Jason Szerszen", city: "West Haven", state: "CT", joined: "Aug 2025", program: "Accelerator" },
+  { name: "Jennifer Carreto", city: "Windsor Locks", state: "CT", joined: "Jan 2026", program: "Foundations" },
+  { name: "Justin Schiatta", city: "norwalk", state: "CT", joined: "Jan 2024", program: "Foundations" },
+  { name: "Melissa Mason", city: "Norwalk", state: "CT", joined: "Mar 2025", program: "Foundations" },
+  { name: "Charles Bucklin", city: "Bethany Beach", state: "DE", joined: "Sep 2024", program: "Accelerator" },
+  { name: "Andy Vogel", city: "New Castle", state: "DE", joined: "Jul 2025", program: "Foundations" },
+  { name: "Amber Armstrong", city: "Crestview", state: "FL", joined: "Feb 2025", program: "Peak+" },
+  { name: "Bryan Stone", city: "Destin", state: "FL", joined: "Aug 2025", program: "Peak+" },
+  { name: "Emmanuel St-Germain", city: "Delray Beach", state: "FL", joined: "Jan 2026", program: "Peak+" },
+  { name: "Flavia Portal", city: "BRADENTON", state: "FL", joined: "Feb 2026", program: "Peak+" },
+  { name: "Julia Borst", city: "Brooksville", state: "FL", joined: "Nov 2025", program: "Peak+" },
+  { name: "MIGUEL MOURIZ", city: "Orlando", state: "FL", joined: "May 2025", program: "Peak+" },
+  { name: "Marilu Roversi", city: "doral", state: "FL", joined: "Aug 2023", program: "Peak+" },
+  { name: "Robert Fillyaw", city: "Newberry", state: "FL", joined: "Oct 2025", program: "Peak+" },
+  { name: "Adam Dublet", city: "Wellington", state: "FL", joined: "May 2025", program: "Elite" },
+  { name: "Bryan Duarte", city: "Doral", state: "FL", joined: "Jan 2025", program: "Elite" },
+  { name: "Chad Reidlinger", city: "Parkland", state: "FL", joined: "Jul 2025", program: "Elite" },
+  { name: "Chris Galli", city: "Lakewood Ranch", state: "FL", joined: "Jun 2024", program: "Elite" },
+  { name: "Christian Rodriguez", city: "TAMPA", state: "FL", joined: "Jun 2025", program: "Elite" },
+  { name: "Hector Ledesma", city: "Saint Cloud", state: "FL", joined: "Mar 2025", program: "Elite" },
+  { name: "Ian Anderson", city: "Bradenton", state: "FL", joined: "Apr 2023", program: "Elite" },
+  { name: "Kenol Cadet", city: "Orlando", state: "FL", joined: "Jan 2026", program: "Elite" },
+  { name: "Rachel Schultz", city: "Hollywood", state: "FL", joined: "Dec 2024", program: "Elite" },
+  { name: "Ryan Speltz", city: "Saint Petersburg", state: "FL", joined: "Nov 2025", program: "Elite" },
+  { name: "Scott Shannon", city: "ocala", state: "FL", joined: "Oct 2025", program: "Elite" },
+  { name: "Thomas Jussila", city: "Cape Coral", state: "FL", joined: "Feb 2026", program: "Elite" },
+  { name: "Aron Canlas", city: "Miami", state: "FL", joined: "Jan 2026", program: "Accelerator" },
+  { name: "Brett Cooker", city: "MAITLAND", state: "FL", joined: "Jan 2026", program: "Accelerator" },
+  { name: "Bryan Royal", city: "Jacksonville", state: "FL", joined: "Jul 2025", program: "Accelerator" },
+  { name: "Dan Clifton", city: "Winter Park", state: "FL", joined: "Dec 2025", program: "Accelerator" },
+  { name: "Daniella Bustamante", city: "Miami", state: "FL", joined: "Aug 2023", program: "Accelerator" },
+  { name: "Elijah Knight", city: "Lauderhill", state: "FL", joined: "Jul 2024", program: "Accelerator" },
+  { name: "Eric Douglas", city: "SPRINGFIELD (EL)", state: "FL", joined: "Mar 2025", program: "Accelerator" },
+  { name: "Eric Rosberg", city: "Jupiter", state: "FL", joined: "Oct 2025", program: "Accelerator" },
+  { name: "Gigi Tabares", city: "Winter Garden", state: "FL", joined: "Oct 2025", program: "Accelerator" },
+  { name: "Giovanni Matita", city: "Estero", state: "FL", joined: "Feb 2025", program: "Accelerator" },
+  { name: "Giselle Falla", city: "Orlando", state: "FL", joined: "Oct 2025", program: "Accelerator" },
+  { name: "Jacy Bloom", city: "Sarasota", state: "FL", joined: "Jan 2025", program: "Accelerator" },
+  { name: "Joe Demarco", city: "Estero", state: "FL", joined: "Aug 2025", program: "Accelerator" },
+  { name: "Joel Gonzalez", city: "Doral", state: "FL", joined: "Mar 2024", program: "Accelerator" },
+  { name: "Joshua Jampedro", city: "Tampa", state: "FL", joined: "Feb 2025", program: "Accelerator" },
+  { name: "Keisha Durand", city: "Zephyrhills", state: "FL", joined: "Feb 2024", program: "Accelerator" },
+  { name: "Kirsten O\'Donnell (Dixon)", city: "Apollo Beach", state: "FL", joined: "May 2024", program: "Accelerator" },
+  { name: "Kyle Nelson", city: "West Palm Beach", state: "FL", joined: "Jul 2024", program: "Accelerator" },
+  { name: "Lance Smith", city: "Ponte Vedra", state: "FL", joined: "Sep 2025", program: "Accelerator" },
+  { name: "Matt Barkett", city: "Miami", state: "FL", joined: "Nov 2024", program: "Accelerator" },
+  { name: "Melyssa Caban", city: "Winter Garden", state: "FL", joined: "Nov 2025", program: "Accelerator" },
+  { name: "Michael Ortiz", city: "Palmetto Bay", state: "FL", joined: "Apr 2024", program: "Accelerator" },
+  { name: "Nathan Baker", city: "Pensacola", state: "FL", joined: "Oct 2025", program: "Accelerator" },
+  { name: "Paige Park", city: "Miami", state: "FL", joined: "Feb 2026", program: "Accelerator" },
+  { name: "Philip Stevenson", city: "Key Largo", state: "FL", joined: "Oct 2025", program: "Accelerator" },
+  { name: "Robert Almonte", city: "Lutz", state: "FL", joined: "Jan 2026", program: "Accelerator" },
+  { name: "Sal Morabito", city: "SARASOTA", state: "FL", joined: "Oct 2024", program: "Accelerator" },
+  { name: "Steven Carey", city: "Palm City", state: "FL", joined: "Sep 2025", program: "Accelerator" },
+  { name: "Tony Apicella", city: "Oviedo", state: "FL", joined: "Oct 2025", program: "Accelerator" },
+  { name: "Yianni Garcia", city: "Miami Beach", state: "FL", joined: "Nov 2024", program: "Accelerator" },
+  { name: "Aaron Hassinger", city: "Lake Worth Beach", state: "FL", joined: "Nov 2025", program: "Foundations" },
+  { name: "Agustin Jerez", city: "Doral", state: "FL", joined: "Sep 2025", program: "Foundations" },
+  { name: "Alexios Tsokos", city: "Aventura", state: "FL", joined: "Sep 2024", program: "Foundations" },
+  { name: "Amie Alvarez", city: "Sanford", state: "FL", joined: "Oct 2025", program: "Foundations" },
+  { name: "Duda Muller", city: "Kissimmee", state: "FL", joined: "Oct 2025", program: "Foundations" },
+  { name: "Edwin Caraballo", city: "tampa", state: "FL", joined: "Oct 2025", program: "Foundations" },
+  { name: "Gabe Nusz", city: "Tampa", state: "FL", joined: "Oct 2025", program: "Foundations" },
+  { name: "James Stout", city: "Pompano Beach", state: "FL", joined: "Nov 2025", program: "Foundations" },
+  { name: "Jason Hands", city: "Saint Petersburg", state: "FL", joined: "Oct 2025", program: "Foundations" },
+  { name: "Jerrod Harlan", city: "SATELLITE BCH", state: "FL", joined: "Jul 2024", program: "Foundations" },
+  { name: "Jobed Phanord", city: "Lake Worth", state: "FL", joined: "Feb 2025", program: "Foundations" },
+  { name: "Joey Muriel", city: "St Cloud", state: "FL", joined: "Sep 2025", program: "Foundations" },
+  { name: "Jorge Garcia", city: "Orlando", state: "FL", joined: "Sep 2025", program: "Foundations" },
+  { name: "Khaled Morad", city: "Tampa", state: "FL", joined: "Oct 2025", program: "Foundations" },
+  { name: "Larissa Colon", city: "Valrico", state: "FL", joined: "Jul 2025", program: "Foundations" },
+  { name: "Latrece Julmis", city: "Lauderhill", state: "FL", joined: "Aug 2025", program: "Foundations" },
+  { name: "Lina Arcila", city: "Orlando", state: "FL", joined: "Oct 2025", program: "Foundations" },
+  { name: "Matthew Sines", city: "Pensacola", state: "FL", joined: "Mar 2025", program: "Foundations" },
+  { name: "Mike Lena", city: "Tampa", state: "FL", joined: "Aug 2025", program: "Foundations" },
+  { name: "Nate Dahlin", city: "Tampa", state: "FL", joined: "Feb 2025", program: "Foundations" },
+  { name: "Nathan Connor", city: "MIRAMAR", state: "FL", joined: "Dec 2023", program: "Foundations" },
+  { name: "Oliver Khedawy", city: "Saint Cloud", state: "FL", joined: "Jul 2025", program: "Foundations" },
+  { name: "Olivia Ort", city: "Parrish", state: "FL", joined: "Oct 2025", program: "Foundations" },
+  { name: "Rafael Amaro", city: "Delray Beach", state: "FL", joined: "Jan 2026", program: "Foundations" },
+  { name: "Rau Hernandez", city: "Ocoee", state: "FL", joined: "Oct 2025", program: "Foundations" },
+  { name: "Rebecca Larrea", city: "Tampa", state: "FL", joined: "Jan 2024", program: "Foundations" },
+  { name: "Roberto Piñeiro", city: "Wesley Chapel", state: "FL", joined: "Feb 2024", program: "Foundations" },
+  { name: "Steven Odebralski", city: "Sarasota", state: "FL", joined: "Sep 2024", program: "Foundations" },
+  { name: "Sundi Engle", city: "Sarasota", state: "FL", joined: "Mar 2025", program: "Foundations" },
+  { name: "Tracie Mayo", city: "SAINT PETERSBURG", state: "FL", joined: "Sep 2025", program: "Foundations" },
+  { name: "Ty Downing", city: "ponte vedra", state: "FL", joined: "Jul 2025", program: "Foundations" },
+  { name: "Yoissy Jimenez", city: "Miami", state: "FL", joined: "Oct 2025", program: "Foundations" },
+  { name: "Zach Taylor", city: "Tamarac", state: "FL", joined: "Mar 2025", program: "Foundations" },
+  { name: "John Markham", city: "Atlanta", state: "GA", joined: "Jan 2026", program: "Peak+" },
+  { name: "Michael Stallings", city: "Marietta", state: "GA", joined: "Dec 2025", program: "Peak+" },
+  { name: "Bill Clayton", city: "Pine Mountain", state: "GA", joined: "Mar 2026", program: "Elite" },
+  { name: "Dennis Moseley", city: "GAINESVILLE", state: "GA", joined: "Apr 2025", program: "Elite" },
+  { name: "Esmeralda Gonzalez", city: "Dacula", state: "GA", joined: "Sep 2025", program: "Elite" },
+  { name: "Kelley Sullivan", city: "Savannah", state: "GA", joined: "Apr 2025", program: "Elite" },
+  { name: "Kelly Ambrose", city: "Savannah", state: "GA", joined: "Mar 2025", program: "Elite" },
+  { name: "Lucy Thornton", city: "Richmond Hill", state: "GA", joined: "Oct 2025", program: "Elite" },
+  { name: "Khristine Hartman", city: "CUMMING, GA 30041", state: "GA", joined: "Sep 2025", program: "Accelerator" },
+  { name: "Mitch Tucker", city: "Kathleen", state: "GA", joined: "Feb 2023", program: "Accelerator" },
+  { name: "Brian Nolan", city: "Canton", state: "GA", joined: "Apr 2025", program: "Foundations" },
+  { name: "Chris Buckley", city: "Woodstock", state: "GA", joined: "Feb 2024", program: "Foundations" },
+  { name: "Kenton Newby", city: "Decatur", state: "GA", joined: "Feb 2024", program: "Foundations" },
+  { name: "Micah Johnson", city: "Buford", state: "GA", joined: "May 2025", program: "Foundations" },
+  { name: "Rebekah Manuel", city: "Dacula", state: "GA", joined: "Feb 2025", program: "Foundations" },
+  { name: "Tara DeMeio", city: "Bonaire", state: "GA", joined: "Apr 2024", program: "Foundations" },
+  { name: "Phil Hegmann", city: "kapaa", state: "HI", joined: "Feb 2026", program: "Accelerator" },
+  { name: "Tanny Waters", city: "HONOLULU", state: "HI", joined: "May 2025", program: "Accelerator" },
+  { name: "Forest Knott", city: "KAPOLEI", state: "HI", joined: "May 2024", program: "Foundations" },
+  { name: "Amber Lampe", city: "Grimes", state: "IA", joined: "Nov 2025", program: "Elite" },
+  { name: "Norm Blaskoski", city: "Eagle", state: "ID", joined: "Jan 2026", program: "Accelerator" },
+  { name: "Ross Huffman", city: "Meridian", state: "ID", joined: "Dec 2025", program: "Foundations" },
+  { name: "Troy Molitor", city: "chicago", state: "IL", joined: "Aug 2025", program: "Peak+" },
+  { name: "David Nelson", city: "CHAMPAIGN", state: "IL", joined: "Oct 2025", program: "Elite" },
+  { name: "Alexander Pyrek", city: "Palos Park", state: "IL", joined: "Mar 2025", program: "Accelerator" },
+  { name: "Bill Katsoolias", city: "HOFFMAN ESTATES", state: "IL", joined: "Feb 2025", program: "Accelerator" },
+  { name: "Fred Weber", city: "TAYLORVILLE", state: "IL", joined: "Mar 2025", program: "Accelerator" },
+  { name: "Jimmy White", city: "Oak Brook", state: "IL", joined: "Oct 2023", program: "Accelerator" },
+  { name: "Josh Jackson", city: "Bloomington", state: "IL", joined: "Nov 2024", program: "Accelerator" },
+  { name: "Martin Lorenzen", city: "Chicago", state: "IL", joined: "Apr 2025", program: "Accelerator" },
+  { name: "Mike Del Preto", city: "Chicago", state: "IL", joined: "Nov 2023", program: "Accelerator" },
+  { name: "Vito Roppo", city: "Elmhurst", state: "IL", joined: "Jan 2024", program: "Accelerator" },
+  { name: "Alex MacLagan", city: "Deerfield", state: "IL", joined: "Jun 2025", program: "Foundations" },
+  { name: "Casey Constant", city: "Williamsville", state: "IL", joined: "May 2024", program: "Foundations" },
+  { name: "Christian Reyes", city: "Berwyn", state: "IL", joined: "May 2024", program: "Foundations" },
+  { name: "Jim Martin", city: "Bolingbrook", state: "IL", joined: "Jul 2024", program: "Foundations" },
+  { name: "John Day", city: "Frankfort", state: "IL", joined: "Mar 2025", program: "Foundations" },
+  { name: "Justin Santos", city: "Downers Grove", state: "IL", joined: "Dec 2025", program: "Foundations" },
+  { name: "Kellie Sobieralski", city: "Glen Carbon", state: "IL", joined: "Mar 2025", program: "Foundations" },
+  { name: "Ken Stringer", city: "Chicago", state: "IL", joined: "Jan 2024", program: "Foundations" },
+  { name: "Manny Rodriguez", city: "Westmont", state: "IL", joined: "Sep 2024", program: "Foundations" },
+  { name: "Mark Mieczkowski", city: "Northbrook", state: "IL", joined: "Mar 2025", program: "Foundations" },
+  { name: "Marson Maynor", city: "South Elgin", state: "IL", joined: "Aug 2024", program: "Foundations" },
+  { name: "Suzette Rose", city: "Chicago", state: "IL", joined: "Aug 2023", program: "Foundations" },
+  { name: "Teresa Shultz-Miller", city: "Elkhart", state: "IN", joined: "Feb 2026", program: "Peak+" },
+  { name: "Jonathan Wells", city: "Highland", state: "IN", joined: "Feb 2024", program: "Accelerator" },
+  { name: "Autumn Hall", city: "Salem", state: "IN", joined: "Aug 2025", program: "Foundations" },
+  { name: "Jan Edwards", city: "SOUTH BEND", state: "IN", joined: "Feb 2026", program: "Foundations" },
+  { name: "Michael Grove", city: "SOUTH BEND", state: "IN", joined: "Feb 2026", program: "Foundations" },
+  { name: "Susie Cheatham", city: "Spring Hill", state: "KS", joined: "Jul 2023", program: "Peak+" },
+  { name: "John Markman", city: "Overland Park", state: "KS", joined: "Jan 2026", program: "Accelerator" },
+  { name: "Josh Pennebaker", city: "Lenexa", state: "KS", joined: "Feb 2026", program: "Accelerator" },
+  { name: "Travis Tannahill", city: "Hillsboro", state: "KS", joined: "May 2024", program: "Accelerator" },
+  { name: "Lauri Orscheln", city: "Olathe", state: "KS", joined: "Dec 2025", program: "Foundations" },
+  { name: "Ryan Stoll", city: "Kansas City", state: "KS", joined: "Jul 2025", program: "Foundations" },
+  { name: "Tami Fisher", city: "Leawood", state: "KS", joined: "Jan 2024", program: "Foundations" },
+  { name: "Darren Bronski", city: "Lexington", state: "KY", joined: "Mar 2023", program: "Peak+" },
+  { name: "Bradley Hamblen", city: "Union", state: "KY", joined: "Nov 2024", program: "Accelerator" },
+  { name: "Isaiah Ayala", city: "Louisville", state: "KY", joined: "Nov 2025", program: "Accelerator" },
+  { name: "Matthew Stevens", city: "Glasgow", state: "KY", joined: "Jan 2026", program: "Accelerator" },
+  { name: "Jay Pierce", city: "Crestwood", state: "KY", joined: "Jun 2025", program: "Foundations" },
+  { name: "Stephanie Devlin", city: "Villa Hills", state: "KY", joined: "Jan 2024", program: "Foundations" },
+  { name: "Marc Gervais", city: "New Orleans", state: "LA", joined: "Apr 2025", program: "Foundations" },
+  { name: "Brian Marchand", city: "Grerenfield", state: "MA", joined: "Jul 2025", program: "Accelerator" },
+  { name: "Craig Bourgeois", city: "Haverhill", state: "MA", joined: "Aug 2025", program: "Accelerator" },
+  { name: "James White", city: "Salem", state: "MA", joined: "Aug 2025", program: "Accelerator" },
+  { name: "Jason Jean", city: "Longmeadow", state: "MA", joined: "Aug 2025", program: "Accelerator" },
+  { name: "Meg McLaughlin", city: "Sudbury", state: "MA", joined: "Aug 2025", program: "Accelerator" },
+  { name: "Ryan Wood", city: "Plymouth", state: "MA", joined: "Feb 2026", program: "Accelerator" },
+  { name: "Robert Foos", city: "North Falmouth", state: "MA", joined: "Feb 2026", program: "Foundations" },
+  { name: "Amir Syed", city: "Columbia", state: "MD", joined: "Mar 2025", program: "Elite" },
+  { name: "Jerry Merrick", city: "Oakland", state: "MD", joined: "Oct 2024", program: "Elite" },
+  { name: "Chris LaRose", city: "Edgewood", state: "MD", joined: "Jul 2025", program: "Accelerator" },
+  { name: "Tiffany Inches", city: "Forest Hill", state: "MD", joined: "Aug 2024", program: "Accelerator" },
+  { name: "Kathleen Lauman", city: "Baltimore", state: "MD", joined: "Aug 2024", program: "Foundations" },
+  { name: "Mike Haggerty", city: "Örebro-Kumla", state: "MD", joined: "Aug 2024", program: "Foundations" },
+  { name: "Cynthia Veroneau", city: "South Portland", state: "ME", joined: "Aug 2025", program: "Elite" },
+  { name: "Tom Evans", city: "Scarborough", state: "ME", joined: "Jan 2025", program: "Accelerator" },
+  { name: "Casey Hamlin", city: "Portland", state: "ME", joined: "Jul 2023", program: "Foundations" },
+  { name: "Kyle Albert", city: "Andover", state: "ME", joined: "Sep 2025", program: "Foundations" },
+  { name: "Tim Pascarella", city: "West Bloomfield", state: "MI", joined: "Feb 2026", program: "Peak+" },
+  { name: "Jeff Tufford", city: "Grand Blanc", state: "MI", joined: "Mar 2025", program: "Elite" },
+  { name: "Dustin Walker", city: "Royal Oak", state: "MI", joined: "Feb 2026", program: "Accelerator" },
+  { name: "Jonathan Wojtowicz", city: "Oakland County", state: "MI", joined: "Apr 2024", program: "Accelerator" },
+  { name: "Nikki Welsch", city: "Osceola", state: "MI", joined: "Apr 2025", program: "Accelerator" },
+  { name: "Tito Sanchez", city: "Taylor", state: "MI", joined: "Jun 2025", program: "Accelerator" },
+  { name: "Omar Khayyam", city: "Mattawan", state: "MI", joined: "Sep 2025", program: "Foundations" },
+  { name: "Bryan Atwood", city: "Ham Lake", state: "MN", joined: "Nov 2025", program: "Elite" },
+  { name: "Matthew Burnham", city: "Elk River", state: "MN", joined: "Mar 2025", program: "Elite" },
+  { name: "Reyna Rousseau", city: "White bear lake", state: "MN", joined: "Jan 2025", program: "Elite" },
+  { name: "Bjorn Burnevik", city: "CHAMPLIN", state: "MN", joined: "Mar 2025", program: "Accelerator" },
+  { name: "Ryan Colbert", city: "Stillwater", state: "MN", joined: "Mar 2025", program: "Accelerator" },
+  { name: "Tyler Peters", city: "Minneapolis", state: "MN", joined: "Nov 2025", program: "Accelerator" },
+  { name: "Brenna Hoberg", city: "Maplewood", state: "MN", joined: "Jul 2025", program: "Foundations" },
+  { name: "Dan Zufall", city: "Sleepy Eye", state: "MN", joined: "Sep 2025", program: "Foundations" },
+  { name: "Derek Lodermeier", city: "Golden valley", state: "MN", joined: "Jan 2023", program: "Foundations" },
+  { name: "Jennifer Butcher", city: "Dayton", state: "MN", joined: "Feb 2024", program: "Foundations" },
+  { name: "Jessica Krueth", city: "Isanti", state: "MN", joined: "Apr 2025", program: "Foundations" },
+  { name: "Julian Bednar", city: "Owatonna", state: "MN", joined: "Feb 2026", program: "Foundations" },
+  { name: "Darren Copeland", city: "LEES SUMMIT", state: "MO", joined: "Mar 2025", program: "Peak+" },
+  { name: "Michael Bertarelli", city: "St Louis", state: "MO", joined: "Mar 2025", program: "Elite" },
+  { name: "Micah Filipsic", city: "St Louis", state: "MO", joined: "Nov 2022", program: "Accelerator" },
+  { name: "Mike Copeland", city: "Washington", state: "MO", joined: "Jan 2024", program: "Accelerator" },
+  { name: "Ammon Dorsey", city: "Kansas City", state: "MO", joined: "Nov 2024", program: "Foundations" },
+  { name: "Chad Runzi", city: "High Ridge", state: "MO", joined: "Mar 2025", program: "Foundations" },
+  { name: "Jacob Dickerson", city: "St. Joseph", state: "MO", joined: "Feb 2026", program: "Foundations" },
+  { name: "Joel Farrell", city: "creve coeur", state: "MO", joined: "Jun 2025", program: "Foundations" },
+  { name: "Karla Villegas", city: "Springfield", state: "MO", joined: "Nov 2025", program: "Foundations" },
+  { name: "Jake Ott", city: "Oxford", state: "MS", joined: "Dec 2024", program: "Accelerator" },
+  { name: "Rodney Duncan", city: "Hattiesburg", state: "MS", joined: "Jan 2026", program: "Accelerator" },
+  { name: "Tony Neal", city: "Southaven", state: "MS", joined: "Feb 2026", program: "Foundations" },
+  { name: "Chet Mann", city: "Sanford", state: "NC", joined: "Dec 2025", program: "Peak+" },
+  { name: "Jeff Gilmore", city: "Concord", state: "NC", joined: "Feb 2026", program: "Peak+" },
+  { name: "Matt Gray", city: "Charlotte", state: "NC", joined: "Feb 2026", program: "Peak+" },
+  { name: "Barb Multari", city: "Cary", state: "NC", joined: "Dec 2023", program: "Elite" },
+  { name: "Franco Multari", city: "Cary", state: "NC", joined: "Dec 2023", program: "Elite" },
+  { name: "Michael Martin", city: "Raleigh", state: "NC", joined: "Nov 2024", program: "Elite" },
+  { name: "Casey Corn", city: "Hampstead", state: "NC", joined: "Oct 2024", program: "Accelerator" },
+  { name: "Chris Bushnell", city: "Charlotte", state: "NC", joined: "Feb 2023", program: "Accelerator" },
+  { name: "Kyle Mendenhall", city: "Youngsville", state: "NC", joined: "Dec 2024", program: "Accelerator" },
+  { name: "Matt Boller", city: "Bailey", state: "NC", joined: "Jan 2025", program: "Accelerator" },
+  { name: "Melanie Welsh", city: "Wilmington", state: "NC", joined: "Mar 2024", program: "Accelerator" },
+  { name: "Michael Lassiter", city: "Raleigh", state: "NC", joined: "Jan 2024", program: "Accelerator" },
+  { name: "Michael Wolff", city: "APEX", state: "NC", joined: "Jan 2026", program: "Accelerator" },
+  { name: "Ray Patterson", city: "Charlotte", state: "NC", joined: "Sep 2025", program: "Accelerator" },
+  { name: "Charlie Coleman", city: "Belmont", state: "NC", joined: "Oct 2025", program: "Foundations" },
+  { name: "Cole Schwietering", city: "Charlotte", state: "NC", joined: "Feb 2024", program: "Foundations" },
+  { name: "James Young", city: "Indian Trail", state: "NC", joined: "Feb 2025", program: "Foundations" },
+  { name: "Jon Ramsay", city: "MONROE", state: "NC", joined: "May 2025", program: "Foundations" },
+  { name: "Michele Zelvis", city: "Wake Forest", state: "NC", joined: "Feb 2026", program: "Foundations" },
+  { name: "Mike Ratliff", city: "Winston Salem", state: "NC", joined: "Dec 2024", program: "Foundations" },
+  { name: "Patrick Gallagher", city: "Cary", state: "NC", joined: "Feb 2025", program: "Foundations" },
+  { name: "Peter Cullen", city: "Cary", state: "NC", joined: "Sep 2025", program: "Foundations" },
+  { name: "Ryan Darge", city: "Raleigh", state: "NC", joined: "Feb 2025", program: "Foundations" },
+  { name: "Ryann McLean", city: "Wilmington", state: "NC", joined: "Jul 2024", program: "Foundations" },
+  { name: "Travis Lang", city: "Bismarck", state: "ND", joined: "Apr 2025", program: "Elite" },
+  { name: "Nancy Thompson", city: "Omaha", state: "NE", joined: "Jan 2025", program: "Elite" },
+  { name: "Gabe Kopun", city: "Omaha", state: "NE", joined: "Jul 2023", program: "Accelerator" },
+  { name: "Jeff Williamson", city: "Omaha", state: "NE", joined: "Feb 2025", program: "Accelerator" },
+  { name: "Anthony Marone", city: "New Brunswick", state: "NJ", joined: "Apr 2025", program: "Elite" },
+  { name: "Chris Allessio", city: "Wyckoff", state: "NJ", joined: "Jul 2024", program: "Elite" },
+  { name: "Philip Lucrezia", city: "Old Tappan", state: "NJ", joined: "Jul 2025", program: "Elite" },
+  { name: "Carl Fortunato", city: "Marlboro Township", state: "NJ", joined: "Nov 2025", program: "Accelerator" },
+  { name: "Joy Marsteller", city: "Mount Royal", state: "NJ", joined: "Feb 2026", program: "Accelerator" },
+  { name: "Michele Esquijarosa", city: "NEW YORK", state: "NJ", joined: "Apr 2025", program: "Accelerator" },
+  { name: "Sapan Patel", city: "Piscataway", state: "NJ", joined: "Feb 2025", program: "Accelerator" },
+  { name: "chuck marsteller", city: "mt royal", state: "NJ", joined: "Feb 2026", program: "Accelerator" },
+  { name: "Angie Rios", city: "Red Bank", state: "NJ", joined: "Mar 2024", program: "Foundations" },
+  { name: "Arlene Acosta", city: "LINDEN", state: "NJ", joined: "Feb 2026", program: "Foundations" },
+  { name: "Brett Stevens", city: "Delran", state: "NJ", joined: "Nov 2025", program: "Foundations" },
+  { name: "Debra Sheard", city: "Somerset", state: "NJ", joined: "Nov 2025", program: "Foundations" },
+  { name: "Eric Estevez", city: "Roselle Park", state: "NJ", joined: "Jan 2025", program: "Foundations" },
+  { name: "Nicole Habib", city: "Millstone Township", state: "NJ", joined: "Feb 2024", program: "Foundations" },
+  { name: "Paul Edgell", city: "Ocean View", state: "NJ", joined: "Feb 2025", program: "Foundations" },
+  { name: "Rick Borgo", city: "Cranford", state: "NJ", joined: "Feb 2026", program: "Foundations" },
+  { name: "Steven Cooper", city: "Whitehouse Station", state: "NJ", joined: "Feb 2025", program: "Foundations" },
+  { name: "Kayla Gatmaitan", city: "Las Cruces", state: "NM", joined: "Oct 2023", program: "Foundations" },
+  { name: "Ivan Simental", city: "Las Vegas", state: "NV", joined: "Feb 2026", program: "Accelerator" },
+  { name: "Jason Hill", city: "Henderson", state: "NV", joined: "Jun 2025", program: "Accelerator" },
+  { name: "Andrew Marlow", city: "Henderson", state: "NV", joined: "Jan 2024", program: "Foundations" },
+  { name: "Jeff Bravo", city: "Reno", state: "NV", joined: "Dec 2025", program: "Foundations" },
+  { name: "Rebecca Bailey", city: "Las Vegas", state: "NV", joined: "Apr 2025", program: "Foundations" },
+  { name: "Stan Leonard", city: "Las Vegas", state: "NV", joined: "Oct 2024", program: "Foundations" },
+  { name: "Stephanie Smith", city: "Carson City", state: "NV", joined: "Oct 2025", program: "Foundations" },
+  { name: "Scott Valins", city: "Brooklyn", state: "NY", joined: "Jan 2025", program: "Peak+" },
+  { name: "Evan Russell", city: "Bayport", state: "NY", joined: "Aug 2025", program: "Elite" },
+  { name: "Kei Kullberg", city: "Monroe", state: "NY", joined: "May 2025", program: "Elite" },
+  { name: "Marc Marrazzo", city: "Brooklyn", state: "NY", joined: "Jun 2025", program: "Elite" },
+  { name: "Yusheng (Ron) Liu", city: "Queens", state: "NY", joined: "Nov 2025", program: "Elite" },
+  { name: "Anthony Scopelliti", city: "Goldens Bridge", state: "NY", joined: "Feb 2026", program: "Accelerator" },
+  { name: "Gabriel Rahban", city: "Garden City", state: "NY", joined: "May 2024", program: "Accelerator" },
+  { name: "Jacob Werzberger", city: "Airmont", state: "NY", joined: "May 2025", program: "Accelerator" },
+  { name: "Joe Campagna", city: "STATEN ISLAND", state: "NY", joined: "Oct 2025", program: "Accelerator" },
+  { name: "Peter Papazoglou", city: "Bayport", state: "NY", joined: "Aug 2025", program: "Accelerator" },
+  { name: "Tom Ammons", city: "Brooklyn", state: "NY", joined: "Oct 2025", program: "Accelerator" },
+  { name: "Alan Majzner", city: "Staten Island", state: "NY", joined: "May 2025", program: "Foundations" },
+  { name: "Alberto Tse", city: "New York", state: "NY", joined: "Apr 2025", program: "Foundations" },
+  { name: "Aram Basmadjian", city: "East Meadow", state: "NY", joined: "Dec 2025", program: "Foundations" },
+  { name: "Benjamin Hirsch", city: "Monroe", state: "NY", joined: "May 2025", program: "Foundations" },
+  { name: "Clark Peterson", city: "Livingston Manor", state: "NY", joined: "Jan 2024", program: "Foundations" },
+  { name: "Erwin Giron", city: "Patchogue", state: "NY", joined: "Jun 2025", program: "Foundations" },
+  { name: "Evelyn Lopez", city: "Santa Teresa", state: "NY", joined: "Jun 2025", program: "Foundations" },
+  { name: "Frank Reyna", city: "Yonkers", state: "NY", joined: "Aug 2025", program: "Foundations" },
+  { name: "Jason Levy", city: "Melville", state: "NY", joined: "Jul 2024", program: "Foundations" },
+  { name: "Johna Barrow", city: "North Salem", state: "NY", joined: "Aug 2025", program: "Foundations" },
+  { name: "Karlos Zambrano", city: "New Windsor", state: "NY", joined: "Sep 2025", program: "Foundations" },
+  { name: "Michael LaPaglia", city: "Hewlett", state: "NY", joined: "Aug 2025", program: "Foundations" },
+  { name: "Michael Perlman", city: "Long Beach", state: "NY", joined: "Jan 2024", program: "Foundations" },
+  { name: "Ralph Schwartz", city: "Massapequa", state: "NY", joined: "Feb 2025", program: "Foundations" },
+  { name: "Rich Dubrisingh", city: "Garrison", state: "NY", joined: "Sep 2025", program: "Foundations" },
+  { name: "Robert Portal", city: "Los Alamitos", state: "NY", joined: "Apr 2024", program: "Foundations" },
+  { name: "Sam Aron", city: "Brooklyn", state: "NY", joined: "Jan 2026", program: "Foundations" },
+  { name: "Kreg King", city: "Westerville", state: "OH", joined: "Feb 2023", program: "Elite" },
+  { name: "Nick Steinhauer", city: "Powell", state: "OH", joined: "Feb 2023", program: "Elite" },
+  { name: "Rusty Darner", city: "Nashport", state: "OH", joined: "Jan 2026", program: "Elite" },
+  { name: "Adam Baumlein", city: "powell", state: "OH", joined: "Mar 2024", program: "Accelerator" },
+  { name: "Andrea Share", city: "Tipp City", state: "OH", joined: "Jan 2024", program: "Accelerator" },
+  { name: "Andy Sterling", city: "Van Buren", state: "OH", joined: "Dec 2023", program: "Accelerator" },
+  { name: "Dustin Passalacqua", city: "Columbia Station", state: "OH", joined: "Jun 2024", program: "Accelerator" },
+  { name: "Joel Hopkins", city: "Mount Vernon", state: "OH", joined: "Oct 2025", program: "Accelerator" },
+  { name: "Paul Crosby", city: "Grove City", state: "OH", joined: "Jun 2025", program: "Accelerator" },
+  { name: "Jeddy Awuah", city: "Columbus", state: "OH", joined: "Jul 2024", program: "Foundations" },
+  { name: "Tiffany Williams", city: "Maumee", state: "OH", joined: "Mar 2025", program: "Foundations" },
+  { name: "Michael Decker", city: "Oklahoma City", state: "OK", joined: "Dec 2024", program: "Peak+" },
+  { name: "Steve Currington", city: "Bixby", state: "OK", joined: "Nov 2025", program: "Elite" },
+  { name: "William Gomez", city: "Jenks", state: "OK", joined: "May 2025", program: "Elite" },
+  { name: "Ben Shrewsbury", city: "OKLAHOMA CITY", state: "OK", joined: "Feb 2025", program: "Accelerator" },
+  { name: "Keith Ferguson", city: "Oklahoma City", state: "OK", joined: "Dec 2024", program: "Accelerator" },
+  { name: "Kera Caldwell", city: "Edmond", state: "OK", joined: "Aug 2025", program: "Accelerator" },
+  { name: "Bill Thompson", city: "Oklahoma City", state: "OK", joined: "Feb 2023", program: "Foundations" },
+  { name: "Francisco Gaona", city: "Collinsville", state: "OK", joined: "Jan 2025", program: "Foundations" },
+  { name: "Elizabeth Smith", city: "Keizer", state: "OR", joined: "Oct 2023", program: "Accelerator" },
+  { name: "Jonathan Ellis", city: "Beaverton", state: "OR", joined: "Aug 2025", program: "Accelerator" },
+  { name: "Cody Begdorian", city: "Portland", state: "OR", joined: "May 2024", program: "Foundations" },
+  { name: "Mark Griffin", city: "Bend", state: "OR", joined: "Feb 2026", program: "Foundations" },
+  { name: "Walt Schulz", city: "Salem", state: "OR", joined: "Feb 2026", program: "Foundations" },
+  { name: "David Holland", city: "Sewickley", state: "PA", joined: "Oct 2025", program: "Elite" },
+  { name: "Ian Twaddle", city: "Zionsville", state: "PA", joined: "Mar 2024", program: "Elite" },
+  { name: "Mike Thompson", city: "East Norriton", state: "PA", joined: "Apr 2025", program: "Elite" },
+  { name: "Robyn Rau", city: "Mechanicsburg", state: "PA", joined: "Sep 2025", program: "Elite" },
+  { name: "Steve Gouveia", city: "Lansdale", state: "PA", joined: "Apr 2025", program: "Elite" },
+  { name: "Christopher Fox", city: "PAOLI", state: "PA", joined: "Jul 2025", program: "Accelerator" },
+  { name: "Karen Jackson", city: "West Chester", state: "PA", joined: "Feb 2024", program: "Accelerator" },
+  { name: "Amin Taghavi", city: "NARBERTH", state: "PA", joined: "Oct 2025", program: "Foundations" },
+  { name: "Andrew Keller", city: "Doylestown", state: "PA", joined: "Jun 2025", program: "Foundations" },
+  { name: "Christina Siegal", city: "Lansdale", state: "PA", joined: "Jan 2026", program: "Foundations" },
+  { name: "Karen Taghavi", city: "Gladwyne", state: "PA", joined: "Oct 2025", program: "Foundations" },
+  { name: "Kim Pratt", city: "West Chester", state: "PA", joined: "Feb 2025", program: "Foundations" },
+  { name: "Nate Colwell", city: "Cranston", state: "RI", joined: "Nov 2024", program: "Elite" },
+  { name: "Maggie Fegley", city: "Providence", state: "RI", joined: "May 2025", program: "Accelerator" },
+  { name: "TJ Curran", city: "Cranston", state: "RI", joined: "Dec 2023", program: "Accelerator" },
+  { name: "Nick Ferranti", city: "Cranston", state: "RI", joined: "Apr 2024", program: "Foundations" },
+  { name: "Nicole Munnerlyn", city: "Greenwood", state: "SC", joined: "Nov 2024", program: "Accelerator" },
+  { name: "Will Savage", city: "Bluffton", state: "SC", joined: "Jan 2026", program: "Accelerator" },
+  { name: "Joel Ridings", city: "Greenwood", state: "SC", joined: "Apr 2024", program: "Foundations" },
+  { name: "Josh Congdon", city: "Columbia", state: "SC", joined: "May 2024", program: "Foundations" },
+  { name: "Katherine Ridings", city: "Greenwood", state: "SC", joined: "Apr 2024", program: "Foundations" },
+  { name: "Kevin Carlson", city: "Sioux Falls", state: "SD", joined: "Jan 2025", program: "Foundations" },
+  { name: "Adrian Hall", city: "Knoxville", state: "TN", joined: "Jan 2025", program: "Elite" },
+  { name: "Chris Haynes", city: "Lebanon", state: "TN", joined: "Jan 2025", program: "Elite" },
+  { name: "Gregg Pechmann", city: "Kingsport", state: "TN", joined: "Feb 2024", program: "Elite" },
+  { name: "Allie Penny", city: "Memphis", state: "TN", joined: "May 2025", program: "Accelerator" },
+  { name: "Austin Wyrick", city: "Nashville", state: "TN", joined: "Jan 2026", program: "Accelerator" },
+  { name: "Bill Lamb", city: "Oneida", state: "TN", joined: "Sep 2025", program: "Accelerator" },
+  { name: "Deb Applegate", city: "Knoxville", state: "TN", joined: "Feb 2025", program: "Accelerator" },
+  { name: "Derrick Cozart", city: "Brentwood", state: "TN", joined: "Sep 2025", program: "Accelerator" },
+  { name: "Justin Lusk", city: "Murfreesboro", state: "TN", joined: "Mar 2025", program: "Accelerator" },
+  { name: "Laurie Reed", city: "Dover", state: "TN", joined: "Sep 2025", program: "Accelerator" },
+  { name: "Matt Wilson", city: "Manchester", state: "TN", joined: "Feb 2025", program: "Accelerator" },
+  { name: "Melissa Rifai", city: "Franklin", state: "TN", joined: "Nov 2025", program: "Accelerator" },
+  { name: "Ryan Guess", city: "Memphis", state: "TN", joined: "Oct 2024", program: "Accelerator" },
+  { name: "Craig Morren", city: "Maryville", state: "TN", joined: "Aug 2025", program: "Foundations" },
+  { name: "JR Eastman", city: "Milton", state: "TN", joined: "Mar 2024", program: "Foundations" },
+  { name: "Jason Nahon", city: "Knoxville", state: "TN", joined: "Jun 2025", program: "Foundations" },
+  { name: "Lisa Hart", city: "Greeneville", state: "TN", joined: "Jun 2024", program: "Foundations" },
+  { name: "Mark Hollinshead", city: "Murfreesboro", state: "TN", joined: "Feb 2026", program: "Foundations" },
+  { name: "Robert Sheppard", city: "Sparta", state: "TN", joined: "Sep 2025", program: "Foundations" },
+  { name: "Apurva Sanghavi", city: "Houston", state: "TX", joined: "May 2025", program: "Peak+" },
+  { name: "Shawn Fewell", city: "Angleton", state: "TX", joined: "Feb 2026", program: "Peak+" },
+  { name: "Wade Betz", city: "Dallas", state: "TX", joined: "Feb 2023", program: "Peak+" },
+  { name: "Clifton Saunders", city: "Shoreacres", state: "TX", joined: "Oct 2025", program: "Elite" },
+  { name: "Jewell Marsh", city: "Dallas", state: "TX", joined: "Mar 2024", program: "Elite" },
+  { name: "Joel Comp", city: "San Antonio", state: "TX", joined: "Mar 2025", program: "Elite" },
+  { name: "Jose Mendez", city: "Mansfield", state: "TX", joined: "Nov 2025", program: "Elite" },
+  { name: "Josh Brown", city: "Austin", state: "TX", joined: "Mar 2024", program: "Elite" },
+  { name: "Major Singleton", city: "Arlington", state: "TX", joined: "Oct 2025", program: "Elite" },
+  { name: "Nouri Iskander", city: "Keller", state: "TX", joined: "Feb 2025", program: "Elite" },
+  { name: "Paul Francisco", city: "Krum", state: "TX", joined: "Dec 2025", program: "Elite" },
+  { name: "Scottie Campbell", city: "Georgetown", state: "TX", joined: "Jan 2025", program: "Elite" },
+  { name: "Bobby Welch", city: "Houston", state: "TX", joined: "Aug 2024", program: "Accelerator" },
+  { name: "Chris Fewell", city: "Richmond", state: "TX", joined: "Aug 2025", program: "Accelerator" },
+  { name: "Cindy Silvas", city: "Austin", state: "TX", joined: "Jul 2025", program: "Accelerator" },
+  { name: "Clay Smith", city: "Houston", state: "TX", joined: "Feb 2025", program: "Accelerator" },
+  { name: "Cory Ramsey", city: "Bedford", state: "TX", joined: "Jan 2026", program: "Accelerator" },
+  { name: "David Mendez", city: "Arlington", state: "TX", joined: "Jan 2026", program: "Accelerator" },
+  { name: "Garrett Harless", city: "McKinney", state: "TX", joined: "Jan 2025", program: "Accelerator" },
+  { name: "Jason Stier", city: "ARGYLE", state: "TX", joined: "Feb 2026", program: "Accelerator" },
+  { name: "Jonathan Sarver", city: "Lakeway", state: "TX", joined: "Apr 2025", program: "Accelerator" },
+  { name: "Katie Porter", city: "Prosper", state: "TX", joined: "Dec 2025", program: "Accelerator" },
+  { name: "Kristin Babik", city: "Cypress", state: "TX", joined: "May 2025", program: "Accelerator" },
+  { name: "Melissa Wicker", city: "Midland", state: "TX", joined: "Oct 2024", program: "Accelerator" },
+  { name: "Mike Mendiola", city: "Conroe", state: "TX", joined: "Jan 2026", program: "Accelerator" },
+  { name: "Nolan Wright", city: "BULVERDE", state: "TX", joined: "Mar 2025", program: "Accelerator" },
+  { name: "Rich Hebert", city: "Colleyville", state: "TX", joined: "Aug 2024", program: "Accelerator" },
+  { name: "Rick Wegmann", city: "Caddo Mills", state: "TX", joined: "Oct 2025", program: "Accelerator" },
+  { name: "Rob Kuehne", city: "Frisco", state: "TX", joined: "Oct 2025", program: "Accelerator" },
+  { name: "Sarah Morris", city: "Austin", state: "TX", joined: "Dec 2025", program: "Accelerator" },
+  { name: "Shane Sharp", city: "Plano", state: "TX", joined: "Jul 2023", program: "Accelerator" },
+  { name: "Shawn Richard", city: "Argyle", state: "TX", joined: "Jun 2024", program: "Accelerator" },
+  { name: "Terry Bennett", city: "Fort Worth", state: "TX", joined: "Sep 2025", program: "Accelerator" },
+  { name: "Thomas Ross", city: "Dallas", state: "TX", joined: "Sep 2023", program: "Accelerator" },
+  { name: "Ty Smith", city: "Kemah", state: "TX", joined: "Feb 2026", program: "Accelerator" },
+  { name: "Wes Gregg", city: "DENTON", state: "TX", joined: "Nov 2025", program: "Accelerator" },
+  { name: "William Branch", city: "Heath", state: "TX", joined: "Aug 2024", program: "Accelerator" },
+  { name: "April Brock", city: "Converse", state: "TX", joined: "Oct 2025", program: "Foundations" },
+  { name: "Ashley Alexander", city: "Spring", state: "TX", joined: "Jul 2025", program: "Foundations" },
+  { name: "Bill Helton", city: "Mansfield", state: "TX", joined: "Nov 2025", program: "Foundations" },
+  { name: "Borzoo Honargohar", city: "Frisco", state: "TX", joined: "Jun 2025", program: "Foundations" },
+  { name: "Carlos Sturrock", city: "Aubrey", state: "TX", joined: "Mar 2025", program: "Foundations" },
+  { name: "Chet Decker", city: "Trenton", state: "TX", joined: "Oct 2025", program: "Foundations" },
+  { name: "Dan Baccarini", city: "Katy", state: "TX", joined: "Jan 2024", program: "Foundations" },
+  { name: "Deborah Huddleston", city: "KILLEEN", state: "TX", joined: "Mar 2025", program: "Foundations" },
+  { name: "Dekoven Wesley", city: "Sherman", state: "TX", joined: "Mar 2024", program: "Foundations" },
+  { name: "Gage Madrigal", city: "Lubbock", state: "TX", joined: "Feb 2026", program: "Foundations" },
+  { name: "Janette Holland", city: "Keller", state: "TX", joined: "Dec 2025", program: "Foundations" },
+  { name: "Jennifer Nicholson", city: "GRAND PRAIRIE", state: "TX", joined: "May 2025", program: "Foundations" },
+  { name: "John Fisher", city: "The Woodlands", state: "TX", joined: "Nov 2025", program: "Foundations" },
+  { name: "John Hudson", city: "San Antonio", state: "TX", joined: "Feb 2025", program: "Foundations" },
+  { name: "John McKinley", city: "Conroe", state: "TX", joined: "Mar 2024", program: "Foundations" },
+  { name: "John Stafford", city: "Odessa", state: "TX", joined: "Jan 2026", program: "Foundations" },
+  { name: "Kandis Catlett", city: "Kingsland", state: "TX", joined: "Jul 2024", program: "Foundations" },
+  { name: "Katherine Sillas", city: "Laredo", state: "TX", joined: "Apr 2025", program: "Foundations" },
+  { name: "Lance O\'Pry", city: "HOUSTON", state: "TX", joined: "Feb 2024", program: "Foundations" },
+  { name: "Marshall Tullos", city: "Corinth", state: "TX", joined: "Jan 2024", program: "Foundations" },
+  { name: "Philip Price", city: "Lufkin", state: "TX", joined: "Sep 2025", program: "Foundations" },
+  { name: "Rob Spring", city: "McKinney", state: "TX", joined: "Sep 2025", program: "Foundations" },
+  { name: "Ron Hargrove", city: "Spring", state: "TX", joined: "Jan 2025", program: "Foundations" },
+  { name: "Sam Thomas", city: "Missouri City", state: "TX", joined: "Feb 2023", program: "Foundations" },
+  { name: "Sarah Baraz", city: "San Antonio", state: "TX", joined: "May 2024", program: "Foundations" },
+  { name: "Sendy Mojica", city: "Katy", state: "TX", joined: "Aug 2024", program: "Foundations" },
+  { name: "Trey Bolen", city: "Mckinney", state: "TX", joined: "Sep 2024", program: "Foundations" },
+  { name: "William Swallen", city: "Houston", state: "TX", joined: "Aug 2025", program: "Foundations" },
+  { name: "Willie Davis", city: "Cibolo", state: "TX", joined: "Apr 2025", program: "Foundations" },
+  { name: "Zachary Paul", city: "Denton", state: "TX", joined: "Oct 2025", program: "Foundations" },
+  { name: "Todd Libby", city: "Herriman", state: "UT", joined: "Jun 2024", program: "Elite" },
+  { name: "David Allen", city: "Nibley", state: "UT", joined: "Jan 2026", program: "Accelerator" },
+  { name: "Eric Nearing", city: "Lindon", state: "UT", joined: "Jan 2025", program: "Accelerator" },
+  { name: "Greg Goold", city: "SARATOGA SPRINGS", state: "UT", joined: "Sep 2025", program: "Accelerator" },
+  { name: "Andy Zhao", city: "Salt Lake City", state: "UT", joined: "Oct 2024", program: "Foundations" },
+  { name: "Chris Miller", city: "Murray", state: "UT", joined: "Jul 2025", program: "Foundations" },
+  { name: "Jon Linnett", city: "West Valley", state: "UT", joined: "Apr 2024", program: "Foundations" },
+  { name: "Nathan Myres", city: "Pleasant Grove", state: "UT", joined: "Dec 2025", program: "Foundations" },
+  { name: "Tawna Todd", city: "Riverton", state: "UT", joined: "Jun 2024", program: "Foundations" },
+  { name: "David Cain", city: "Winchester", state: "VA", joined: "Feb 2025", program: "Accelerator" },
+  { name: "Dexter Mike", city: "Norfolk", state: "VA", joined: "Jun 2024", program: "Accelerator" },
+  { name: "Mark Horton", city: "Richmond", state: "VA", joined: "Jul 2024", program: "Accelerator" },
+  { name: "Daniel Pimentel", city: "Virginia Beach", state: "VA", joined: "Apr 2024", program: "Foundations" },
+  { name: "Jeff Green", city: "Stafford", state: "VA", joined: "Feb 2026", program: "Foundations" },
+  { name: "Jeremy Malmgren", city: "Hampton", state: "VA", joined: "Dec 2025", program: "Foundations" },
+  { name: "Katie Kelley", city: "Fairfax", state: "VA", joined: "Jan 2026", program: "Foundations" },
+  { name: "Luis Arias", city: "Fairfax", state: "VA", joined: "Jul 2025", program: "Foundations" },
+  { name: "Patrick Ruffner", city: "Alexandria", state: "VA", joined: "Jun 2024", program: "Foundations" },
+  { name: "Robert Martinson", city: "Arlington", state: "VA", joined: "Feb 2026", program: "Foundations" },
+  { name: "Tessa Rider", city: "Elliston", state: "VA", joined: "Oct 2025", program: "Foundations" },
+  { name: "Duke Keltner", city: "Snohomish", state: "WA", joined: "Jun 2025", program: "Elite" },
+  { name: "Josh Sanford", city: "Snohomish", state: "WA", joined: "Jan 2025", program: "Elite" },
+  { name: "Khue Dang", city: "Mercer Island", state: "WA", joined: "Mar 2024", program: "Elite" },
+  { name: "Trieu la", city: "Maple Valley", state: "WA", joined: "Jan 2026", program: "Elite" },
+  { name: "Boone Plager", city: "Cheney", state: "WA", joined: "Oct 2023", program: "Accelerator" },
+  { name: "Chase Altig", city: "SPOKANE", state: "WA", joined: "Feb 2024", program: "Accelerator" },
+  { name: "Emily Caryl Ingram", city: "Port Townsend", state: "WA", joined: "Mar 2025", program: "Accelerator" },
+  { name: "Eric Harlington", city: "Auburn", state: "WA", joined: "Feb 2023", program: "Accelerator" },
+  { name: "Huong Le", city: "Bellevue", state: "WA", joined: "Aug 2025", program: "Accelerator" },
+  { name: "Lacey Boots", city: "Everett", state: "WA", joined: "May 2024", program: "Accelerator" },
+  { name: "Megan Higgs", city: "Bremerton", state: "WA", joined: "Mar 2025", program: "Accelerator" },
+  { name: "Nick Phillips", city: "Buckley", state: "WA", joined: "Dec 2025", program: "Accelerator" },
+  { name: "Becky Brager", city: "Everett", state: "WA", joined: "Jun 2025", program: "Foundations" },
+  { name: "Brian Washington", city: "Capitol Heights", state: "WA", joined: "May 2025", program: "Foundations" },
+  { name: "Cami Anthony", city: "Everett", state: "WA", joined: "Jul 2025", program: "Foundations" },
+  { name: "Chaz Kerns", city: "Woodinville", state: "WA", joined: "Nov 2025", program: "Foundations" },
+  { name: "Gabbie Clark", city: "Marysville", state: "WA", joined: "Aug 2025", program: "Foundations" },
+  { name: "Jeremy Baxter", city: "Buckley", state: "WA", joined: "Feb 2026", program: "Foundations" },
+  { name: "Justeen Chromy", city: "Bonney Lake", state: "WA", joined: "Mar 2025", program: "Foundations" },
+  { name: "Marc Pitcher", city: "Vancouver", state: "WA", joined: "Apr 2025", program: "Foundations" },
+  { name: "Michael Prentice", city: "Shoreline", state: "WA", joined: "Aug 2024", program: "Foundations" },
+  { name: "Mitchell Tugaw", city: "Ridgefield", state: "WA", joined: "Jun 2025", program: "Foundations" },
+  { name: "Said Hamood", city: "Kenmore", state: "WA", joined: "Dec 2023", program: "Foundations" },
+  { name: "Trish Cole", city: "SEQUIM", state: "WA", joined: "May 2024", program: "Foundations" },
+  { name: "Brian Kludt", city: "Mequon", state: "WI", joined: "Oct 2025", program: "Elite" },
+  { name: "Brent Wilkerson", city: "La Crosse", state: "WI", joined: "Jun 2025", program: "Accelerator" },
+  { name: "Manley Haines", city: "Oconomowoc", state: "WI", joined: "Jun 2025", program: "Accelerator" },
+  { name: "Nic Campbell", city: "Appleton", state: "WI", joined: "Jun 2024", program: "Accelerator" },
+  { name: "Sam Carter Erb Mueller", city: "West Allis", state: "WI", joined: "Jan 2026", program: "Accelerator" },
+  { name: "Jason Marin", city: "Jefferson", state: "WI", joined: "Dec 2025", program: "Foundations" },
+  { name: "Scott Herbst", city: "Kamas", state: "WI", joined: "Sep 2024", program: "Foundations" },
+  { name: "Susan Mershon", city: "Green Bay", state: "WI", joined: "Mar 2024", program: "Foundations" },
+  { name: "Kevin Patrick", city: "Gerrardstown", state: "WV", joined: "Sep 2024", program: "Accelerator" },
+];
+const STATE_NAMES={AL:"Alabama",AK:"Alaska",AZ:"Arizona",AR:"Arkansas",CA:"California",CO:"Colorado",CT:"Connecticut",DE:"Delaware",FL:"Florida",GA:"Georgia",HI:"Hawaii",ID:"Idaho",IL:"Illinois",IN:"Indiana",IA:"Iowa",KS:"Kansas",KY:"Kentucky",LA:"Louisiana",ME:"Maine",MD:"Maryland",MA:"Massachusetts",MI:"Michigan",MN:"Minnesota",MS:"Mississippi",MO:"Missouri",MT:"Montana",NE:"Nebraska",NV:"Nevada",NH:"New Hampshire",NJ:"New Jersey",NM:"New Mexico",NY:"New York",NC:"North Carolina",ND:"North Dakota",OH:"Ohio",OK:"Oklahoma",OR:"Oregon",PA:"Pennsylvania",RI:"Rhode Island",SC:"South Carolina",SD:"South Dakota",TN:"Tennessee",TX:"Texas",UT:"Utah",VT:"Vermont",VA:"Virginia",WA:"Washington",WV:"West Virginia",WI:"Wisconsin",WY:"Wyoming"};
+
+const stateMap={};
+MEMBERS.forEach(m=>{if(!stateMap[m.state])stateMap[m.state]=[];stateMap[m.state].push(m);});
+const activeStates=new Set(Object.keys(stateMap));
+const counts=Object.fromEntries(Object.entries(stateMap).map(([s,arr])=>[s,arr.length]));
+const maxCount=Math.max(...Object.values(counts));
+
+document.getElementById('total-members').textContent=MEMBERS.length;
+document.getElementById('total-states').textContent=activeStates.size;
+
+// INVERTED: few = light (#6f5af0), most = darkest (#130d5c)
+function stateColor(count){
+  const t=Math.pow(count/maxCount,0.55);
+  const r=Math.round(111-t*(111-19));
+  const g=Math.round(90-t*(90-13));
+  const b=Math.round(240-t*(240-92));
+  return `rgb(${r},${g},${b})`;
+}
+
+const W=960,H=560;
+const svg=d3.select("#map-container").html("").append("svg").attr("viewBox",`0 0 ${W} ${H}`).attr("preserveAspectRatio","xMidYMid meet");
+const projection=d3.geoAlbersUsa().scale(1260).translate([W/2,H/2]);
+const path=d3.geoPath().projection(projection);
+const fipsToAbbr={"01":"AL","02":"AK","04":"AZ","05":"AR","06":"CA","08":"CO","09":"CT","10":"DE","12":"FL","13":"GA","15":"HI","16":"ID","17":"IL","18":"IN","19":"IA","20":"KS","21":"KY","22":"LA","23":"ME","24":"MD","25":"MA","26":"MI","27":"MN","28":"MS","29":"MO","30":"MT","31":"NE","32":"NV","33":"NH","34":"NJ","35":"NM","36":"NY","37":"NC","38":"ND","39":"OH","40":"OK","41":"OR","42":"PA","44":"RI","45":"SC","46":"SD","47":"TN","48":"TX","49":"UT","50":"VT","51":"VA","53":"WA","54":"WV","55":"WI","56":"WY"};
+const originalColors={};
+
+fetch("https://cdn.jsdelivr.net/npm/us-atlas@3/states-10m.json")
+  .then(r=>r.json())
+  .then(us=>{
+    const states=topojson.feature(us,us.objects.states);
+    svg.append("g").selectAll("path").data(states.features).join("path")
+      .attr("class",d=>"state"+(activeStates.has(fipsToAbbr[d.id])?" active":""))
+      .attr("d",path)
+      .style("fill",d=>{
+        const a=fipsToAbbr[d.id];
+        if(!activeStates.has(a))return null;
+        const c=stateColor(counts[a]);
+        originalColors[a]=c;
+        return c;
+      })
+      .on("mouseenter",function(e,d){const a=fipsToAbbr[d.id];if(!activeStates.has(a))return;d3.select(this).style("fill","#ed3f2d");})
+      .on("mouseleave",function(e,d){const a=fipsToAbbr[d.id];if(!activeStates.has(a))return;d3.select(this).style("fill",originalColors[a]);})
+      .on("click",function(e,d){const a=fipsToAbbr[d.id];if(activeStates.has(a))openModal(a);});
+
+    svg.append("path").datum(topojson.mesh(us,us.objects.states,(a,b)=>a!==b)).attr("fill","none").attr("stroke","#25253a").attr("stroke-width","0.6").attr("d",path);
+    svg.append("path").datum(topojson.mesh(us,us.objects.states,(a,b)=>a!==b&&activeStates.has(fipsToAbbr[a.id])&&activeStates.has(fipsToAbbr[b.id]))).attr("fill","none").attr("stroke","#06060e").attr("stroke-width","2").attr("d",path);
+    svg.append("path").datum(topojson.mesh(us,us.objects.states,(a,b)=>{if(a===b)return false;return activeStates.has(fipsToAbbr[a.id])!==activeStates.has(fipsToAbbr[b.id]);})).attr("fill","none").attr("stroke","#09091a").attr("stroke-width","1.5").attr("d",path);
+
+    // Red pins with white numbers
+    states.features.forEach(d=>{
+      const abbr=fipsToAbbr[d.id];
+      if(!activeStates.has(abbr))return;
+      const c=path.centroid(d);
+      if(!c||isNaN(c[0]))return;
+      const count=counts[abbr];
+      const label=String(count);
+      const isDouble=label.length>=2;
+      const rx=isDouble?14:11;
+      const ry=11;
+
+      const g=svg.append("g").attr("class","pin-group")
+        .on("mouseenter",()=>{svg.selectAll(".state.active").filter(sd=>fipsToAbbr[sd.id]===abbr).style("fill","#ed3f2d");})
+        .on("mouseleave",()=>{svg.selectAll(".state.active").filter(sd=>fipsToAbbr[sd.id]===abbr).style("fill",originalColors[abbr]);})
+        .on("click",()=>openModal(abbr));
+
+      g.append("ellipse").attr("cx",c[0]).attr("cy",c[1]+2).attr("rx",rx+3).attr("ry",ry+1).style("fill","rgba(0,0,0,0.4)");
+      g.append("rect").attr("x",c[0]-rx).attr("y",c[1]-ry).attr("width",rx*2).attr("height",ry*2).attr("rx",ry).attr("ry",ry).style("fill","#ed3f2d");
+      g.append("text").attr("x",c[0]).attr("y",c[1]).attr("text-anchor","middle").attr("dominant-baseline","central")
+        .style("font-family","'Barlow Condensed',sans-serif").style("font-size","12px").style("font-weight","900")
+        .style("fill","#ffffff").style("pointer-events","none").style("letter-spacing","-0.02em").text(label);
+    });
+  })
+  .catch(()=>{document.getElementById("map-container").innerHTML='<p style="color:#ed3f2d;padding:40px;text-align:center;">Map requires internet to load.</p>';});
+
+const PROG_ORDER={"Peak+":0,"Elite":1,"Accelerator":2,"Foundations":3};
+let currentStateMembers=[];
+
+function renderMembers(members){
+  const body=document.getElementById('modal-body');
+  body.innerHTML='';
+  if(!members.length){body.innerHTML='<div class="no-results">No members found</div>';return;}
+  members.forEach(m=>{
+    const initials=m.name.trim().split(/\s+/).map(n=>n[0]||'').join('').slice(0,2).toUpperCase();
+    const progKey='prog-'+(m.program==='Peak+'?'Peakplus':m.program);
+    const row=document.createElement('div');
+    row.className='member-row';
+    row.innerHTML=`
+      <div class="avatar">${initials}</div>
+      <div class="member-info">
+        <div class="member-name">${m.name}</div>
+        <div class="member-city">${m.city}, ${m.state}</div>
+      </div>
+      <div class="member-right">
+        <span class="prog-badge ${progKey}">${m.program}</span>
+        ${m.joined?`<div class="member-joined">${m.joined}</div>`:''}
+      </div>`;
+    body.appendChild(row);
+  });
+}
+
+function openModal(abbr){
+  currentStateMembers=(stateMap[abbr]||[]).slice().sort((a,b)=>{
+    const pa=PROG_ORDER[a.program]??9,pb=PROG_ORDER[b.program]??9;
+    if(pa!==pb)return pa-pb;
+    return a.name.localeCompare(b.name);
+  });
+  document.getElementById('modal-state-name').textContent=STATE_NAMES[abbr]||abbr;
+  document.getElementById('modal-count').textContent=`${currentStateMembers.length} Member${currentStateMembers.length!==1?'s':''}`;
+  document.getElementById('modal-search-input').value='';
+  renderMembers(currentStateMembers);
+  document.getElementById('modal-overlay').classList.add('open');
+}
+
+document.getElementById('modal-search-input').addEventListener('input',function(){
+  const q=this.value.toLowerCase().trim();
+  renderMembers(q?currentStateMembers.filter(m=>m.name.toLowerCase().includes(q)||m.city.toLowerCase().includes(q)||m.program.toLowerCase().includes(q)):currentStateMembers);
+});
+document.getElementById('modal-close').addEventListener('click',()=>document.getElementById('modal-overlay').classList.remove('open'));
+document.getElementById('modal-overlay').addEventListener('click',e=>{if(e.target===document.getElementById('modal-overlay'))document.getElementById('modal-overlay').classList.remove('open');});
+</script>
+</body>
+</html>
